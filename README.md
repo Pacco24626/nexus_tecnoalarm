@@ -13,10 +13,11 @@ Dalla **2.0.0** si configura interamente dall'interfaccia e la card è inclusa: 
 
 ## Installazione
 
-1. HACS → menu ⋮ → **Repository personalizzate**
-2. URL `https://github.com/Pacco24626/nexus_tecnoalarm`, categoria **Integration**
-3. Installa, poi **riavvia Home Assistant**
-4. **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Nexus Tecnoalarm Keypad**
+1. In **HACS** — da Home Assistant 2026.11 si chiama **Marketplace**, in *Impostazioni* — cerca **Nexus Tecnoalarm Keypad** e installala
+2. **Riavvia Home Assistant**
+3. **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Nexus Tecnoalarm Keypad**
+
+> Per provare una versione non ancora pubblicata si può aggiungere questo repository a mano, come *repository personalizzato* di categoria **Integration**: `https://github.com/Pacco24626/nexus_tecnoalarm`
 
 Una sola installazione: la card viene servita e registrata dall'integrazione stessa.
 
