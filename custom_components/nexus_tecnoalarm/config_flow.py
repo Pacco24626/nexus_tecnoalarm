@@ -17,6 +17,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_DISPOSITIVI_PREALLARME,
     CONF_HOST,
+    CONF_KIOSK_TARGETS,
     CONF_MAX_BACKOFF,
     CONF_ON_DEMAND,
     CONF_PING_INTERVAL,
@@ -119,8 +120,10 @@ def _schema_opzioni(defaults: dict[str, Any]) -> vol.Schema:
     )
 
 
-def _schema_tastierino(defaults: dict[str, Any]) -> vol.Schema:
-    """L'interruttore dell'impianto e l'elenco dei dispositivi abilitati.
+def _schema_tastierino(
+    defaults: dict[str, Any], notify_services: tuple[str, ...] = ()
+) -> vol.Schema:
+    """L'interruttore dell'impianto, i kiosk da svegliare e i dispositivi abilitati.
 
     I dispositivi non si aggiungono da qui: l'identificativo lo genera il
     browser, e un tablet lo si abilita camminandoci davanti. Da qui si vede chi
@@ -131,6 +134,20 @@ def _schema_tastierino(defaults: dict[str, Any]) -> vol.Schema:
             CONF_TASTIERINO_PREALLARME,
             default=defaults.get(CONF_TASTIERINO_PREALLARME, DEFAULT_TASTIERINO_PREALLARME),
         ): selector.BooleanSelector(),
+        # I kiosk (tablet a muro) da svegliare dallo screensaver all'ingresso, cosi' il
+        # tastierino si vede senza toccare lo schermo. Servizi notify.mobile_app_*, come i
+        # telefoni da avvisare del videocitofono. Vuota = nessuna sveglia.
+        vol.Optional(
+            CONF_KIOSK_TARGETS,
+            description={"suggested_value": defaults.get(CONF_KIOSK_TARGETS, [])},
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(notify_services),
+                multiple=True,
+                custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
     }
 
     elenco = elenco_valido(defaults.get(CONF_DISPOSITIVI_PREALLARME))
@@ -265,9 +282,17 @@ class NexusTecnoalarmOptionsFlow(OptionsFlow):
                 ]
             return self._salva(dati)
 
+        # I telefoni/tablet con la Companion gia' presenti (si puo' anche digitarne uno).
+        notify_services = tuple(
+            sorted(
+                s
+                for s in self.hass.services.async_services().get("notify", {})
+                if s.startswith("mobile_app_")
+            )
+        )
         return self.async_show_form(
             step_id="tastierino",
-            data_schema=_schema_tastierino(self._current),
+            data_schema=_schema_tastierino(self._current, notify_services),
         )
 
     def _salva(self, changes: dict[str, Any]) -> ConfigFlowResult:

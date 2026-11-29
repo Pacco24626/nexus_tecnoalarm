@@ -68,10 +68,12 @@
         "description": "Apre automaticamente il tastierino di disinserimento quando un programma entra in preallarme. L'abilitazione si effettua dalla scheda allarme, sul dispositivo interessato.",
         "data": {
           "tastierino_preallarme": "Tastierino automatico in preallarme",
+          "kiosk_targets": "Kiosk da svegliare dallo screensaver",
           "dispositivi_attivi": "Dispositivi abilitati"
         },
         "data_description": {
           "tastierino_preallarme": "Se disattivato, l'opzione di abilitazione non viene mostrata nella scheda allarme.",
+          "kiosk_targets": "Tablet a muro (in modalita' kiosk della Companion) da svegliare quando parte il tempo di ingresso, cosi' il tastierino compare senza toccare lo schermo. Servizi notify.mobile_app_*, come i telefoni del videocitofono. Richiede il tastierino automatico acceso e un gateway che distingue l'ingresso (dalla V0.8.59). Vuoto = nessuna sveglia.",
           "dispositivi_attivi": "Deseleziona un dispositivo per revocarne l'abilitazione. L'abilitazione va effettuata dal dispositivo stesso."
         }
       }

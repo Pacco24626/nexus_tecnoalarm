@@ -43,6 +43,7 @@ from .const import (
 )
 from .dispositivi import con_dispositivo, senza_dispositivo
 from .gateway import KeypadGateway
+from .kiosk import KioskWaker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,6 +86,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_register_services(hass)
+
+    # Sveglia i kiosk dallo screensaver quando parte il tempo di ingresso (tastierino
+    # automatico). Indipendente dal resto: ascolta gli stati dei programmi. Cambiare le
+    # opzioni (kiosk_targets, tastierino) ricarica la voce, quindi il waker rinasce aggiornato.
+    waker = KioskWaker(hass, entry)
+    waker.async_start()
+    entry.async_on_unload(waker.async_stop)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True

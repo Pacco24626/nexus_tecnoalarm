@@ -68,10 +68,12 @@
         "description": "Opens the disarm keypad automatically when a program enters pre-alarm. Devices are enabled from the alarm card, on the device itself.",
         "data": {
           "tastierino_preallarme": "Automatic keypad on pre-alarm",
+          "kiosk_targets": "Kiosks to wake from the screensaver",
           "dispositivi_attivi": "Enabled devices"
         },
         "data_description": {
           "tastierino_preallarme": "When disabled, the enable option is not shown in the alarm card.",
+          "kiosk_targets": "Wall tablets (in the Companion app's kiosk mode) to wake when the entry time starts, so the keypad shows without touching the screen. notify.mobile_app_* services, like the intercom's phones. Requires the automatic keypad on and a gateway that tells entry from exit (V0.8.59+). Empty = no wake.",
           "dispositivi_attivi": "Clear a device to revoke it. Enabling must be done from the device itself."
         }
       }

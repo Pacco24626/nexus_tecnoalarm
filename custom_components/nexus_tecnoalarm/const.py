@@ -25,6 +25,14 @@ DEFAULT_TASTIERINO_PREALLARME = False
 # genera il browser, l'autorizzazione sta qui, cosi' una revoca ha effetto
 # subito anche su un tablet che nessuno tocchera' per mesi.
 CONF_DISPOSITIVI_PREALLARME = "dispositivi_preallarme"
+# Servizi notify.mobile_app_* dei kiosk (tablet a muro in modalita' kiosk della Companion)
+# da svegliare dallo screensaver quando parte il tempo di ingresso e la scheda apre da sola
+# il tastierino. Stesso meccanismo del videocitofono. Vuota = nessuna sveglia. Vedi kiosk.py.
+CONF_KIOSK_TARGETS = "kiosk_targets"
+# Il message-comando che la Companion iOS in kiosk interpreta per togliere lo screensaver,
+# e l'anti-raffica (una sola sveglia per tempo di ingresso).
+KIOSK_HIDE_MESSAGE = "kiosk_hide_screensaver"
+KIOSK_DEBOUNCE_SEC = 12
 
 ATTR_DISPOSITIVO_ID = "dispositivo_id"
 ATTR_DISPOSITIVO_NOME = "nome"
