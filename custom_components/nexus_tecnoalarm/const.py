@@ -34,6 +34,23 @@ CONF_KIOSK_TARGETS = "kiosk_targets"
 KIOSK_HIDE_MESSAGE = "kiosk_hide_screensaver"
 KIOSK_DEBOUNCE_SEC = 12
 
+# Avviso sonoro del tempo di ingresso: notifica con suono ai dispositivi scelti (il tablet
+# a muro vicino alla porta), per avvisare che l'antifurto e' inserito. Lista SEPARATA dai
+# kiosk e INDIPENDENTE dal tastierino automatico (ci va il tablet). iOS: suono + notifica
+# critica (come il videocitofono), `default` = suono di sistema; Android: canale dedicato,
+# suono scelto dall'utente. La notifica si cancella al disinserimento, si lascia all'allarme.
+CONF_ENTRY_NOTIFY_TARGETS = "entry_notify_targets"
+CONF_ENTRY_IOS_CRITICAL = "entry_ios_critical"
+CONF_ENTRY_IOS_VOLUME = "entry_ios_volume"
+CONF_ENTRY_IOS_SOUND = "entry_ios_sound"
+DEFAULT_ENTRY_IOS_CRITICAL = True
+DEFAULT_ENTRY_IOS_VOLUME = 1.0
+DEFAULT_ENTRY_IOS_SOUND = "nexus_tempo_ingresso.wav"
+ENTRY_NOTIFY_TAG = "nexus_tecnoalarm_ingresso"
+ENTRY_NOTIFY_CHANNEL = "Tempo di ingresso"
+ENTRY_NOTIFY_TITLE = "\U0001F6A8 Antifurto inserito"
+ENTRY_NOTIFY_MESSAGE = "Tempo di ingresso in corso: disinserisci l'antifurto."
+
 ATTR_DISPOSITIVO_ID = "dispositivo_id"
 ATTR_DISPOSITIVO_NOME = "nome"
 ATTR_KEY_CODE = "code"

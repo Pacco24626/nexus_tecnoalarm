@@ -16,6 +16,10 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_DISPOSITIVI_PREALLARME,
+    CONF_ENTRY_IOS_CRITICAL,
+    CONF_ENTRY_IOS_SOUND,
+    CONF_ENTRY_IOS_VOLUME,
+    CONF_ENTRY_NOTIFY_TARGETS,
     CONF_HOST,
     CONF_KIOSK_TARGETS,
     CONF_MAX_BACKOFF,
@@ -27,6 +31,9 @@ from .const import (
     CONF_TOKEN,
     CONF_USE_TLS,
     CONF_VERIFY_SSL,
+    DEFAULT_ENTRY_IOS_CRITICAL,
+    DEFAULT_ENTRY_IOS_SOUND,
+    DEFAULT_ENTRY_IOS_VOLUME,
     DEFAULT_MAX_BACKOFF,
     DEFAULT_NAME,
     DEFAULT_ON_DEMAND,
@@ -148,6 +155,40 @@ def _schema_tastierino(
                 mode=selector.SelectSelectorMode.DROPDOWN,
             )
         ),
+        # Avviso sonoro del tempo di ingresso: notifica con suono ai dispositivi scelti (il
+        # tablet a muro vicino alla porta). Lista SEPARATA dai kiosk, indipendente dal
+        # tastierino automatico. Vuota = nessun avviso.
+        vol.Optional(
+            CONF_ENTRY_NOTIFY_TARGETS,
+            description={"suggested_value": defaults.get(CONF_ENTRY_NOTIFY_TARGETS, [])},
+        ): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=list(notify_services),
+                multiple=True,
+                custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        ),
+        vol.Required(
+            CONF_ENTRY_IOS_CRITICAL,
+            default=defaults.get(CONF_ENTRY_IOS_CRITICAL, DEFAULT_ENTRY_IOS_CRITICAL),
+        ): selector.BooleanSelector(),
+        vol.Optional(
+            CONF_ENTRY_IOS_VOLUME,
+            description={
+                "suggested_value": defaults.get(CONF_ENTRY_IOS_VOLUME, DEFAULT_ENTRY_IOS_VOLUME)
+            },
+        ): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0, max=1, step=0.1, mode=selector.NumberSelectorMode.SLIDER
+            )
+        ),
+        vol.Optional(
+            CONF_ENTRY_IOS_SOUND,
+            description={
+                "suggested_value": defaults.get(CONF_ENTRY_IOS_SOUND, DEFAULT_ENTRY_IOS_SOUND)
+            },
+        ): selector.TextSelector(),
     }
 
     elenco = elenco_valido(defaults.get(CONF_DISPOSITIVI_PREALLARME))

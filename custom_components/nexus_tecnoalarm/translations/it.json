@@ -69,11 +69,19 @@
         "data": {
           "tastierino_preallarme": "Tastierino automatico in preallarme",
           "kiosk_targets": "Kiosk da svegliare dallo screensaver",
+          "entry_notify_targets": "Avviso sonoro del tempo di ingresso su questi dispositivi",
+          "entry_ios_critical": "Avviso iOS critico (iPhone/iPad)",
+          "entry_ios_volume": "Volume avviso critico iOS (0-1)",
+          "entry_ios_sound": "Suono iOS dell'avviso",
           "dispositivi_attivi": "Dispositivi abilitati"
         },
         "data_description": {
           "tastierino_preallarme": "Se disattivato, l'opzione di abilitazione non viene mostrata nella scheda allarme.",
           "kiosk_targets": "Tablet a muro (in modalita' kiosk della Companion) da svegliare quando parte il tempo di ingresso, cosi' il tastierino compare senza toccare lo schermo. Servizi notify.mobile_app_*, come i telefoni del videocitofono. Richiede il tastierino automatico acceso e un gateway che distingue l'ingresso (dalla V0.8.59). Vuoto = nessuna sveglia.",
+          "entry_notify_targets": "Quando parte il tempo di ingresso manda a questi dispositivi una notifica con suono, per avvisare che l'antifurto e' inserito: il suono esce li' (es. il tablet a muro vicino alla porta). Servizi notify.mobile_app_*. Indipendente dal tastierino automatico. Si cancella al disinserimento. Vuota = nessun avviso.",
+          "entry_ios_critical": "Solo iPhone/iPad: avviso CRITICO, suona anche in silenzioso/Non disturbare. Richiede il permesso 'Avvisi critici' per l'app Home Assistant. Su Android non ha effetto (si usa il canale 'Tempo di ingresso'). Predefinito acceso.",
+          "entry_ios_volume": "Volume dell'avviso critico iOS, da 0 a 1. Predefinito 1.",
+          "entry_ios_sound": "Solo iPhone/iPad: nome del file suono importato nella app Companion (Impostazioni -> Notifiche -> Suoni). Scrivi 'default' per il suono di sistema; se il file non e' stato importato, iOS usa comunque quello standard. Predefinito nexus_tempo_ingresso.wav.",
           "dispositivi_attivi": "Deseleziona un dispositivo per revocarne l'abilitazione. L'abilitazione va effettuata dal dispositivo stesso."
         }
       }

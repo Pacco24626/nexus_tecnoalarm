@@ -69,11 +69,19 @@
         "data": {
           "tastierino_preallarme": "Automatic keypad on pre-alarm",
           "kiosk_targets": "Kiosks to wake from the screensaver",
+          "entry_notify_targets": "Sound alert for the entry time on these devices",
+          "entry_ios_critical": "Critical iOS alert (iPhone/iPad)",
+          "entry_ios_volume": "iOS critical alert volume (0-1)",
+          "entry_ios_sound": "iOS alert sound",
           "dispositivi_attivi": "Enabled devices"
         },
         "data_description": {
           "tastierino_preallarme": "When disabled, the enable option is not shown in the alarm card.",
           "kiosk_targets": "Wall tablets (in the Companion app's kiosk mode) to wake when the entry time starts, so the keypad shows without touching the screen. notify.mobile_app_* services, like the intercom's phones. Requires the automatic keypad on and a gateway that tells entry from exit (V0.8.59+). Empty = no wake.",
+          "entry_notify_targets": "When the entry time starts, sends a notification with sound to these devices to warn that the alarm is armed: the sound plays there (e.g. the wall tablet near the door). notify.mobile_app_* services. Independent of the automatic keypad. Cleared on disarm. Empty = no alert.",
+          "entry_ios_critical": "iPhone/iPad only: CRITICAL alert, plays even in silent/Do Not Disturb. Requires the 'Critical Alerts' permission for the Home Assistant app. No effect on Android (the 'Tempo di ingresso' channel is used). Default on.",
+          "entry_ios_volume": "Volume of the iOS critical alert, 0 to 1. Default 1.",
+          "entry_ios_sound": "iPhone/iPad only: sound file name imported into the Companion app (Settings -> Notifications -> Sounds). Type 'default' for the system sound; if the file was not imported, iOS plays the standard one anyway. Default nexus_tempo_ingresso.wav.",
           "dispositivi_attivi": "Clear a device to revoke it. Enabling must be done from the device itself."
         }
       }
