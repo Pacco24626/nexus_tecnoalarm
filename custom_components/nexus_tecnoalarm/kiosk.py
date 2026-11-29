@@ -58,7 +58,7 @@ _SCHEMA_PROGRAMMA = re.compile(r"^tec_p_\d+_v\d+$")
 
 # Stati HA di un alarm_control_panel rilevanti qui.
 STATO_INGRESSO = "pending"
-STATO_DISINSERITO = "disarmed"
+STATO_ALLARME = "triggered"
 
 
 class KioskWaker:
@@ -161,10 +161,17 @@ class KioskWaker:
         if old_s == STATO_INGRESSO and new_s != STATO_INGRESSO:
             tracciato = entity in self._in_ingresso
             self._in_ingresso.discard(entity)
-            # L'avviso sonoro si cancella al DISINSERIMENTO (ingresso legittimo) e solo
-            # quando nessun programma e' piu' in ingresso. A un allarme vero (`triggered`)
-            # la notifica si LASCIA (scelta di Giovanni).
-            if tracciato and new_s == STATO_DISINSERITO and not self._in_ingresso:
+            # L'avviso sonoro si cancella su QUALUNQUE fine del tempo di ingresso (disinserito
+            # o ri-armato a fine tempo su certi firmware), e solo quando nessun programma e'
+            # piu' in ingresso. ECCEZIONI: a un allarme vero (`triggered`) la notifica si
+            # LASCIA (scelta di Giovanni); su `unavailable`/`unknown` NON si cancella, perche'
+            # un blip del collegamento non e' una fine dell'ingresso (al ritorno a `pending`
+            # l'avviso e' gia' li', e l'anti-raffica evita il doppione).
+            if (
+                tracciato
+                and new_s not in (STATO_ALLARME, "unavailable", "unknown")
+                and not self._in_ingresso
+            ):
                 await self._cancella_avviso()
 
     async def _inizio_ingresso(self) -> None:
