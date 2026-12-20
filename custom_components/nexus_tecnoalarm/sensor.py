@@ -6,7 +6,10 @@ negli attributi, che sono cio' che la card legge per disegnare LED e programmi.
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any
+from urllib.parse import quote
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -18,8 +21,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .allarme import MappaAllarme
 from .const import (
+    CARD_URL_BASE,
+    CARTELLA_SUONI,
     CONF_DISPOSITIVI_PREALLARME,
+    CONF_ENTRY_IOS_SOUND,
     CONF_TASTIERINO_PREALLARME,
+    DEFAULT_ENTRY_IOS_SOUND,
     DEFAULT_TASTIERINO_PREALLARME,
     DOMAIN,
     KEY_MAPPA,
@@ -29,18 +36,90 @@ from .const import (
     MANUFACTURER,
     MODEL,
     RUOLO_MAPPA,
+    SUONI_INCLUSI,
+    SUONO_ALLARME_PAGINA,
 )
 from .dispositivi import identificativi
 from .entity import KeypadEntity
 from .gateway import KeypadGateway
 from .mappa import GATEWAY_INGRESSO, almeno_versione
 
+_LOGGER = logging.getLogger(__name__)
+
+
+def nome_suono(nome: object, predefinito: str) -> str:
+    """Il file suono di un'opzione iOS.
+
+    Se vale «default» (suono di sistema, che una pagina non puo' suonare), se e'
+    vuoto o se contiene un percorso, vale il file predefinito.
+    """
+    testo = str(nome or "").strip()
+    if not testo or testo.lower() == "default" or "/" in testo or "\\" in testo or ".." in testo:
+        testo = predefinito
+    return testo
+
+
+def suono_pagina(nome: object, predefinito: str, in_www: bool | None = None) -> str:
+    """Indirizzo del file suono per la pagina.
+
+    I suoni inclusi si servono dall'integrazione; un nome diverso e' un file
+    dell'utente in /config/www (/local). `in_www` False vuol dire che quel file
+    all'avvio non c'era (per esempio un suono importato solo nella app
+    Companion): la pagina usa il predefinito invece di restare muta su un
+    indirizzo che non risponde.
+    """
+    testo = nome_suono(nome, predefinito)
+    if testo not in SUONI_INCLUSI and in_www is False:
+        testo = predefinito
+    if testo in SUONI_INCLUSI:
+        return f"{CARD_URL_BASE}/{CARTELLA_SUONI}/{testo}"
+    return "/local/" + quote(testo)
+
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     gateway: KeypadGateway = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([KeypadDisplaySensor(gateway), MappaAllarmeSensor(gateway)])
+    # Il suono del tempo di ingresso scelto dall'utente: se non e' fra quelli
+    # inclusi deve stare in /config/www. Si guarda qui, una volta (cambiare le
+    # opzioni ricarica l'integrazione); il disco si legge fuori dal ciclo eventi.
+    opzioni = {**entry.data, **entry.options}
+    nome = nome_suono(opzioni.get(CONF_ENTRY_IOS_SOUND), DEFAULT_ENTRY_IOS_SOUND)
+    in_www: bool | None = None
+    if nome not in SUONI_INCLUSI:
+        try:
+            c_e = await hass.async_add_executor_job(os.path.isfile, hass.config.path("www", nome))
+        except OSError:
+            c_e = True  # non si sa: si lascia l'indirizzo dell'utente
+        in_www = c_e and _local_servita(hass)
+        # L'avviso solo a chi la suoneria in pagina la usa: con il suono importato solo nella
+        # app Companion, per la notifica, va tutto bene.
+        if not in_www and opzioni.get(CONF_TASTIERINO_PREALLARME, DEFAULT_TASTIERINO_PREALLARME) \
+                and opzioni.get(CONF_DISPOSITIVI_PREALLARME):
+            if c_e:
+                _LOGGER.warning(
+                    "Il suono del tempo di ingresso %s e' in /config/www, ma Home Assistant serve "
+                    "quella cartella solo se c'era all'avvio: riavvia Home Assistant. Intanto la "
+                    "suoneria dei tablet usa il suono incluso (%s)", nome, DEFAULT_ENTRY_IOS_SOUND,
+                )
+            else:
+                _LOGGER.warning(
+                    "Il suono del tempo di ingresso %s non e' in /config/www: la suoneria dei "
+                    "tablet usa il suono incluso (%s). Se lo copi dopo, ricarica l'integrazione o "
+                    "riavvia Home Assistant", nome, DEFAULT_ENTRY_IOS_SOUND,
+                )
+    async_add_entities([KeypadDisplaySensor(gateway), MappaAllarmeSensor(gateway, in_www)])
+
+
+def _local_servita(hass: HomeAssistant) -> bool:
+    """/local (la cartella www) e' servita? Home Assistant la registra all'avvio, e solo se la
+    cartella c'era gia': creata dopo, risponde dal riavvio successivo."""
+    try:
+        rotte = {getattr(r, "canonical", None) for r in hass.http.app.router.resources()}
+    except Exception:  # noqa: BLE001 - struttura interna diversa: non si toglie niente
+        return True
+    # Senza nemmeno /static (le cartelle del frontend stesso) l'elenco non e' quello atteso.
+    return "/local" in rotte or "/static" not in rotte
 
 
 class KeypadDisplaySensor(KeypadEntity, SensorEntity):
@@ -90,8 +169,11 @@ class MappaAllarmeSensor(SensorEntity):
     # Struttura e rifiuti non hanno valore storico.
     _unrecorded_attributes = frozenset({MATCH_ALL})
 
-    def __init__(self, gateway: KeypadGateway) -> None:
+    def __init__(self, gateway: KeypadGateway, suono_in_www: bool | None = None) -> None:
         self._mappa: MappaAllarme | None = None
+        # Il suono del tempo di ingresso dell'utente c'e' in /config/www? (None:
+        # e' uno di quelli inclusi, non serve guardare). Vedi suono_pagina.
+        self._suono_in_www = suono_in_www
         self._interruttore: str | None = None
         # La voce di configurazione serve per le opzioni del tastierino
         # automatico: cambiarle ricarica l'integrazione, quindi il sensore
@@ -137,7 +219,7 @@ class MappaAllarmeSensor(SensorEntity):
 
     @property
     def _tastierino(self) -> dict[str, Any]:
-        """Le due chiavi del tastierino automatico, per il guardiano della card.
+        """Le chiavi del tastierino automatico e della suoneria, per il guardiano.
 
         Gli identificativi e non i nomi: alla scheda servono per sapere se
         questo dispositivo e' fra gli abilitati, e pubblicare in un attributo
@@ -152,6 +234,11 @@ class MappaAllarmeSensor(SensorEntity):
             CONF_DISPOSITIVI_PREALLARME: identificativi(
                 opzioni.get(CONF_DISPOSITIVI_PREALLARME)
             ),
+            # La suoneria della pagina sugli stessi dispositivi (dalla 2.12.0).
+            "suono_ingresso": suono_pagina(
+                opzioni.get(CONF_ENTRY_IOS_SOUND), DEFAULT_ENTRY_IOS_SOUND, self._suono_in_www
+            ),
+            "suono_allarme": suono_pagina(SUONO_ALLARME_PAGINA, SUONO_ALLARME_PAGINA),
         }
 
     def _cerca_interruttore(self) -> str | None:

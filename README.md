@@ -262,6 +262,75 @@ Due limiti: a schermo spento la pagina è congelata, quindi il tastierino compar
 tocchi; e un tastierino che si presenta da solo lo vede anche chi è entrato senza averne
 diritto — non gli regala il codice, ma è comodità pagata in sicurezza.
 
+### La suoneria del tablet (dalla 2.12.0)
+
+Sugli stessi dispositivi dove si apre il tastierino (funzione accesa nelle opzioni e
+dispositivo abilitato) **la pagina suona**:
+
+- **tempo di ingresso**: il suono del tempo di ingresso, a ripetizione;
+- **allarme**: il suono d'allarme, diverso dagli altri, a ripetizione; prende il posto del
+  tempo di ingresso.
+
+Il suono **segue lo stato del programma**: smette al disinserimento e anche a fine ciclo,
+quando la centrale torna inserita da sola. Chiudere il tastierino non lo zittisce, e nemmeno
+un breve buco del collegamento con Home Assistant. Un iPad che si risveglia, o una pagina che
+si ricarica, suona solo se il tempo di ingresso o l'allarme sono ancora in corso: al risveglio
+aspetta che Home Assistant confermi lo stato di adesso (di solito un attimo; dopo un sonno
+lungo, il tempo di ricollegarsi), così non suona un allarme finito mentre dormiva. Su un gateway precedente alla V0.8.59 la pagina non suona: lì i
+programmi non vanno mai né in ingresso né in allarme (e il tastierino automatico non si
+abilita); se la versione del gateway non si legge, suona solo l'allarme. Sui dispositivi non
+abilitati la pagina non suona mai; un telefono abilitato suona come il tablet.
+
+La pagina non tiene acceso lo schermo: se l'iPad va in standby mentre suona, iOS ferma il
+suono. Il blocco automatico dell'iPad conviene lasciarlo di qualche minuto.
+
+A schermo spento la pagina è ferma: a svegliarla è l'opzione **«Kiosk da svegliare
+(screensaver e standby)»**. Ai tablet di quell'elenco (servizi `notify.mobile_app_*`), quando
+parte il tempo di ingresso e quando scatta l'allarme, anche senza tempo di ingresso (zona
+istantanea), arrivano il comando che toglie lo screensaver della Companion e una notifica che
+accende lo schermo anche dallo standby: la pagina si sveglia, mostra il tastierino e suona. La
+notifica si cancella quando ingresso e allarme sono finiti; in Accesso Guidato iOS non la fa
+suonare, fuori suona una volta col suono dell'avviso. Lo stesso tablet va abilitato anche per
+il tastierino automatico, perché è lì che la pagina suona.
+
+Serve perché un iPad a muro in **Accesso Guidato** riceve le notifiche (lo schermo si
+accende) ma iOS non le fa suonare. I due suoni, `nexus_tempo_ingresso.wav` e
+`nexus_allarme.wav`, sono **inclusi nell'integrazione**: non c'è niente da copiare. Il tempo di
+ingresso è quello del campo «Suono iOS dell'avviso» (con «default» la pagina usa quello
+incluso); per un suono tuo mettilo nella cartella `www` di Home Assistant (`/config/www`) e
+scrivi il suo nome nel campo (un `.wav` vale sia per la pagina sia per la notifica degli
+iPhone; un `.mp3` la pagina lo suona, ma come suono di notifica iOS potrebbe non valere e gli
+iPhone userebbero quello standard; `.caf` e `.aiff` la pagina li suona solo nei browser Apple).
+Se la cartella `www` non c'era, dopo averla creata va riavviato Home Assistant: la serve solo se
+c'era all'avvio. Il file si controlla quando l'integrazione parte (avvio di Home Assistant,
+ricarica dell'integrazione, modifica delle opzioni): se allora non c'è, o la cartella non è
+ancora servita (per esempio un suono importato solo nell'app Companion), la pagina usa quello
+incluso e, se il tastierino automatico è acceso con almeno un dispositivo abilitato, il registro
+di Home Assistant lo segnala. Se poi aggiungi, rinomini o togli il file, ricarica l'integrazione
+(menu ⋮ → Ricarica): fino ad allora la pagina resta sull'indirizzo di prima, e un file tolto
+vuol dire tempo di ingresso muto. Se c'è anche il videocitofono Nexus, un solo suono alla volta:
+l'allarme sopra tutto, poi il tempo di ingresso, poi il videocitofono.
+
+Lo stesso `nexus_tempo_ingresso.wav` serve per il suono della **notifica** sugli iPhone, che va
+importato nell'app Companion (Impostazioni → Notifiche → Suoni). Si scarica da Home Assistant
+stesso, aggiungendo all'indirizzo con cui lo apri
+`/nexus_tecnoalarm_local/suoni/nexus_tempo_ingresso.wav`, oppure da questo repository, cartella
+`custom_components/nexus_tecnoalarm/www/suoni/`.
+
+**Da fare su ogni iPad a muro** (una volta):
+
+1. Nell'app Home Assistant: **Impostazioni → Debug**, scorri in fondo e tocca **10 volte il
+   logo della casetta**; compare la sezione sviluppatore.
+2. Apri **«WKWebView Media Playback»** e **spegni «Audio»** (acceso vuol dire che l'audio
+   della pagina parte solo dopo un tocco).
+3. Chiudi l'app dal multitasking e riaprila, poi rientra in Accesso Guidato.
+4. Metti il volume dell'iPad al livello voluto prima di avviare l'Accesso Guidato (lì i
+   tasti del volume possono essere bloccati).
+
+Senza il passo 2 iOS blocca il suono: in basso compare «Suono bloccato: tocca qui per
+attivarlo» e il suono parte al primo tocco sulla pagina (sull'avviso o altrove, anche sul
+tastierino).
+
 ## Card della tastiera
 
 ```yaml

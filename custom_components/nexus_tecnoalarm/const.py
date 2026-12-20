@@ -26,13 +26,22 @@ DEFAULT_TASTIERINO_PREALLARME = False
 # subito anche su un tablet che nessuno tocchera' per mesi.
 CONF_DISPOSITIVI_PREALLARME = "dispositivi_preallarme"
 # Servizi notify.mobile_app_* dei kiosk (tablet a muro in modalita' kiosk della Companion)
-# da svegliare dallo screensaver quando parte il tempo di ingresso e la scheda apre da sola
-# il tastierino. Stesso meccanismo del videocitofono. Vuota = nessuna sveglia. Vedi kiosk.py.
+# da svegliare, dallo screensaver e dallo standby, quando parte il tempo di ingresso (la
+# scheda apre da sola il tastierino) e quando scatta l'allarme. Stesso meccanismo del
+# videocitofono. Vuota = nessuna sveglia. Vedi kiosk.py.
 CONF_KIOSK_TARGETS = "kiosk_targets"
 # Il message-comando che la Companion iOS in kiosk interpreta per togliere lo screensaver,
 # e l'anti-raffica (una sola sveglia per tempo di ingresso).
 KIOSK_HIDE_MESSAGE = "kiosk_hide_screensaver"
 KIOSK_DEBOUNCE_SEC = 12
+# Notifica di risveglio agli stessi kiosk (dalla 2.12.0), al tempo di ingresso e all'allarme:
+# il solo comando non accende lo schermo di un iPad in standby, una notifica si'. Cosi' la
+# pagina si sveglia, mostra il tastierino e suona. Si cancella quando ingresso e allarme
+# sono finiti.
+KIOSK_WAKE_TAG = "nexus_tecnoalarm_sveglia"
+KIOSK_WAKE_CHANNEL = "Risveglio tablet"
+KIOSK_WAKE_INGRESSO = ("\U0001F6A8 Antifurto inserito", "Tempo di ingresso in corso.")
+KIOSK_WAKE_ALLARME = ("\U0001F6A8 Allarme", "Allarme in corso.")
 
 # Avviso sonoro del tempo di ingresso: notifica con suono ai dispositivi scelti (il tablet
 # a muro vicino alla porta), per avvisare che l'antifurto e' inserito. Lista SEPARATA dai
@@ -50,6 +59,13 @@ ENTRY_NOTIFY_TAG = "nexus_tecnoalarm_ingresso"
 ENTRY_NOTIFY_CHANNEL = "Tempo di ingresso"
 ENTRY_NOTIFY_TITLE = "\U0001F6A8 Antifurto inserito"
 ENTRY_NOTIFY_MESSAGE = "Tempo di ingresso in corso: disinserisci l'antifurto."
+# Suoneria nella pagina (dalla 2.12.0), sui dispositivi del tastierino automatico: in Accesso
+# Guidato iOS non fa suonare le notifiche. Tempo di ingresso = lo stesso file del suono iOS
+# dell'avviso; allarme = file fisso. I due suoni sono inclusi (www/suoni/, serviti sotto
+# CARD_URL_BASE); un nome diverso nell'opzione e' un file dell'utente in /config/www (/local).
+SUONO_ALLARME_PAGINA = "nexus_allarme.wav"
+CARTELLA_SUONI = "suoni"
+SUONI_INCLUSI = frozenset({DEFAULT_ENTRY_IOS_SOUND, SUONO_ALLARME_PAGINA})
 
 ATTR_DISPOSITIVO_ID = "dispositivo_id"
 ATTR_DISPOSITIVO_NOME = "nome"
