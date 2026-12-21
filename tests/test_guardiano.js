@@ -287,6 +287,17 @@ function stato(entity_id, valore, attributi = {}) {
   return { entity_id, state: valore, attributes: attributi, last_updated: `t${++orologioStati}` };
 }
 
+// Pannelli di Home Assistant, col component_name con cui li registra il core (le plance sono
+// «lovelace», la Panoramica «home» coi suoi riepiloghi, gli add-on con ingress «app»).
+const PANNELLI_FINTI = Object.fromEntries([
+  ["lovelace", "lovelace"], ["configurazione-casa", "lovelace"], ["home", "home"],
+  ["light", "light"], ["security", "security"], ["climate", "climate"],
+  ["maintenance", "maintenance"], ["config", "config"], ["developer-tools", "developer-tools"],
+  ["hassio", "hassio"], ["profile", "profile"], ["core_configurator", "app"],
+  ["map", "lovelace"], // la Mappa e' una plancia (strategia «map»)
+  ["pannello-personalizzato", "custom"],
+].map(([url, nome]) => [url, { component_name: nome, url_path: url }]));
+
 function casaFinta({ totale = "armed_away", notte = "disarmed", tastierino = true,
                     dispositivi = [ID_DISPOSITIVO], ingresso = true } = {}) {
   const stati = {
@@ -311,6 +322,9 @@ function casaFinta({ totale = "armed_away", notte = "disarmed", tastierino = tru
   };
   return {
     states: stati,
+    panelUrl: "lovelace",
+    panels: PANNELLI_FINTI,
+    config: { state: "RUNNING" },
     formatEntityState: (s) => s.state,
     callService: async () => undefined,
     connection: {
@@ -1428,6 +1442,360 @@ async function proveSuoneria() {
     verifica("SUONO SAFARI disinserito: silenzio", suonaOra() === null, suonaOra());
   }
   audio.modo = "ok";
+
+  await proveRicarica(visibilita, congela, fotografiaNuova);
+}
+
+// ---------------------------------------------------------------------------
+// Ricarica dopo un aggiornamento (dalla 2.12.0)
+// ---------------------------------------------------------------------------
+// La pagina ha caricato il guardiano 2.12.0 (indirizzo nello script di Home Assistant); la mappa
+// dice la versione registrata adesso. Pagina, memoria della pagina e ricarica finte.
+async function proveRicarica(visibilita, congela, fotografiaNuova) {
+  const PERCORSO = "/nexus_tecnoalarm_local/nexus-tecnoalarm-guardiano.js";
+  const pagina = { ricariche: 0, script: [], id: new Set(), memoria: new Map(), memoriaModo: "ok" };
+  contesto.location = { pathname: "/lovelace/casa", search: "", reload() { pagina.ricariche++; } };
+  contesto.sessionStorage = {
+    getItem: (k) => {
+      if (pagina.memoriaModo === "rotta") throw new Error("SecurityError");
+      return pagina.memoria.has(k) ? pagina.memoria.get(k) : null;
+    },
+    setItem: (k, v) => {
+      if (pagina.memoriaModo === "rotta") throw new Error("SecurityError");
+      if (pagina.memoriaModo === "muta") return; // non tiene niente, senza errori
+      pagina.memoria.set(k, String(v));
+    },
+  };
+  contesto.document.getElementsByTagName = (tag) => (tag === "script" ? pagina.script : []);
+  contesto.document.getElementById = (id) => (pagina.id.has(id) ? { id } : null);
+  const scriptHA = (v) => ({
+    src: "",
+    textContent: `window.__haLoadExtraModules = function () {import("${PERCORSO}?v=${v}").catch(function (err) {` +
+      `console.error("Failed to load extra module ${PERCORSO}?v=${v}", err);});};`,
+  });
+  // Pagina nuova: guardiano 2.12.0 nella pagina, memoria della pagina vuota (salvo `tieni`).
+  const apri = async (opzioni = {}, { v = "2.12.0", tieni = false, script } = {}) => {
+    pagina.ricariche = 0;
+    pagina.script = script || [scriptHA(v)];
+    pagina.id.clear();
+    pagina.memoriaModo = "ok";
+    if (!tieni) pagina.memoria.clear();
+    contesto.location.pathname = "/lovelace/casa";
+    contesto.location.search = "";
+    await nuovaPagina(opzioni);
+  };
+  const tocca = (tipo = "pointerdown") =>
+    (ascoltatoriDocumento[tipo] || []).slice().forEach((f) => f({ type: tipo }));
+  const CHIAVE = "nexus_tecnoalarm_ricarica";
+
+  // --- il caso che conta ---
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.0" });
+  await avanza(70000);
+  verifica("RICARICA stessa versione: niente", pagina.ricariche === 0, pagina.ricariche);
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(1100);
+  verifica("RICARICA versione nuova a riposo: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  verifica("RICARICA segnata nella memoria della pagina", pagina.memoria.get(CHIAVE) === "2.12.1",
+    pagina.memoria.get(CHIAVE));
+  await avanza(10000);
+  verifica("RICARICA una volta sola", pagina.ricariche === 1, pagina.ricariche);
+
+  // Ricaricata, ma col guardiano vecchio (pagina dalla cache): nessun giro a vuoto.
+  await apri({}, { tieni: true });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA pagina ricaricata ancora vecchia: non si ricarica di nuovo", pagina.ricariche === 0,
+    pagina.ricariche);
+  await cambiaMappa({ guardiano_v: "2.12.2" });
+  await avanza(1100);
+  verifica("RICARICA un'altra versione dopo: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+
+  // Primo minuto dalla apertura della pagina: vale come un tocco.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(50000);
+  verifica("RICARICA nel primo minuto dall'apertura: aspetta", pagina.ricariche === 0, pagina.ricariche);
+  await avanza(12000);
+  verifica("RICARICA passato il minuto: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+
+  // Il src di un tag <script> (frontend vecchio), indirizzo completo.
+  await apri({}, { script: [{ src: `http://casa.local:8123${PERCORSO}?v=2.12.0`, textContent: "" }] });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA dal src di un tag script: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Altri script prima, compreso uno di un'altra integrazione con lo stesso schema.
+  await apri({}, { script: [{ src: "/frontend_latest/app.js", textContent: "" },
+    { src: "", textContent: 'import("/nexus_videocitofono/guardian.js?v=2.12.1");' }, scriptHA("2.12.0")] });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA la versione e' quella del proprio indirizzo", pagina.ricariche === 1, pagina.ricariche);
+  // Solo lo script vero di Home Assistant col guardiano di un'altra integrazione.
+  await apri({}, { script: [{ src: "", textContent: 'window.__haLoadExtraModules = function () {' +
+    'import("/nexus_videocitofono/guardian.js?v=9.9.9").catch(function (err) {' +
+    'console.error("Failed to load extra module /nexus_videocitofono/guardian.js?v=9.9.9", err);});};' }] });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA senza il proprio indirizzo nella pagina: niente", pagina.ricariche === 0, pagina.ricariche);
+
+  // --- i cancelli ---
+  await apri({ dispositivi: [] });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA dispositivo non abilitato: niente", pagina.ricariche === 0, pagina.ricariche);
+  await apri({ tastierino: false });
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA tastierino automatico spento: niente", pagina.ricariche === 0, pagina.ricariche);
+  await apri();
+  await cambiaMappa({ guardiano_v: null });
+  await avanza(70000);
+  verifica("RICARICA mappa senza versione (integrazione vecchia): niente", pagina.ricariche === 0, pagina.ricariche);
+
+  // Tempo di ingresso: tastierino aperto e suono; finito, si ricarica.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA (prima prova: ricaricata)", pagina.ricariche === 1, pagina.ricariche);
+  await apri();
+  await cambia(TOTALE.entity_id, "pending");
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA in tempo di ingresso: niente", pagina.ricariche === 0 && Boolean(tastierinoAperto()),
+    `${pagina.ricariche} ${Boolean(tastierinoAperto())}`);
+  await cambia(TOTALE.entity_id, "triggered");
+  await avanza(5000);
+  verifica("RICARICA in allarme: niente", pagina.ricariche === 0, pagina.ricariche);
+  await cambia(TOTALE.entity_id, "disarmed");
+  await avanza(1100);
+  verifica("RICARICA disinserito: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Allarme senza suono in pagina (file non indicato): si aspetta lo stesso.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1", suono_allarme: null });
+  await cambia(TOTALE.entity_id, "triggered");
+  await avanza(70000);
+  verifica("RICARICA allarme senza suono in pagina: niente", pagina.ricariche === 0 && suonaOra() === null,
+    `${pagina.ricariche} ${suonaOra()}`);
+  await cambia(TOTALE.entity_id, "disarmed");
+  await avanza(1100);
+  verifica("RICARICA allarme senza suono, disinserito: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Tastierino chiuso a mano durante l'ingresso: il suono continua, e si aspetta.
+  await apri();
+  await cambia(TOTALE.entity_id, "pending");
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  const cartaRicarica = montate()[0];
+  if (cartaRicarica) cartaRicarica._chiudiDialogo();
+  await avanza(70000);
+  verifica("RICARICA ingresso col tastierino chiuso a mano: niente",
+    pagina.ricariche === 0 && montate().length === 0 && suonaOra() === SUONO_INGRESSO,
+    `${pagina.ricariche} ${montate().length} ${suonaOra()}`);
+  await cambia(TOTALE.entity_id, "disarmed");
+  // Gateway vecchio: «pending» non suona e non apre niente, ma si aspetta lo stesso.
+  await apri({ ingresso: false });
+  await cambia(NOTTE.entity_id, "pending");
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA programma in pending su un gateway vecchio: niente", pagina.ricariche === 0, pagina.ricariche);
+  await cambia(NOTTE.entity_id, "armed_night");
+  await avanza(1100);
+  verifica("RICARICA gateway vecchio, finito il pending: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+
+  // Tocchi.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(55000);
+  tocca();
+  await avanza(30000);
+  verifica("RICARICA tocco da meno di un minuto: aspetta", pagina.ricariche === 0, pagina.ricariche);
+  tocca("keydown");
+  await avanza(40000);
+  verifica("RICARICA tasto da meno di un minuto: aspetta", pagina.ricariche === 0, pagina.ricariche);
+  await avanza(21000);
+  verifica("RICARICA un minuto senza tocchi: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+
+  // Il videocitofono: suono in corso o in attesa, plancia aperta.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA (ricaricata)", pagina.ricariche === 1, pagina.ricariche);
+  await apri();
+  // Un ingresso finito crea il suonatore (dove non si e' mai suonato non c'e').
+  await cambia(TOTALE.entity_id, "pending");
+  await cambia(TOTALE.entity_id, "disarmed");
+  await avanza(50000);
+  const S = contesto.__nexusSuonatore;
+  S.suonaVolte("vdc_targa", "/nexus_videocitofono/suoni/nexus_campanello.wav", 20, "t1", 2, 60000);
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(20000);
+  verifica("RICARICA campanello del videocitofono in corso: niente", pagina.ricariche === 0, pagina.ricariche);
+  S.lascia("vdc_targa");
+  await avanza(1100);
+  verifica("RICARICA finito il campanello: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  pagina.id.add("nexus-vdc-overlay");
+  await avanza(70000);
+  verifica("RICARICA plancia del videocitofono aperta: niente", pagina.ricariche === 0, pagina.ricariche);
+  pagina.id.delete("nexus-vdc-overlay");
+  await avanza(1100);
+  verifica("RICARICA plancia chiusa: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Il videocitofono dalla 0.3.16 dice se e' occupato (anche una conversazione dalla card).
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  let vdcOccupato = true;
+  contesto.__nexusVdcOccupato = () => vdcOccupato;
+  await avanza(70000);
+  verifica("RICARICA videocitofono occupato: niente", pagina.ricariche === 0, pagina.ricariche);
+  vdcOccupato = false;
+  await avanza(1100);
+  verifica("RICARICA videocitofono libero: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  delete contesto.__nexusVdcOccupato;
+
+  // Pannelli: solo le plance e la Panoramica coi suoi riepiloghi; mai una plancia in modifica.
+  for (const [pannello, ricerca, atteso, nome] of [
+    ["config", "", 0, "impostazioni"],
+    ["developer-tools", "", 0, "strumenti per sviluppatori"],
+    ["hassio", "", 0, "componenti aggiuntivi"],
+    ["profile", "", 0, "profilo"],
+    ["core_configurator", "", 0, "pannello di un add-on (File editor)"],
+    ["pannello-personalizzato", "", 0, "pannello personalizzato"],
+    ["pannello-sconosciuto", "", 0, "pannello che non c'e' fra i pannelli"],
+    ["", "", 0, "pannello non ancora noto"],
+    ["lovelace", "?edit=1", 0, "plancia in modifica"],
+    ["lovelace", "?foo=2&edit=1", 0, "plancia in modifica (secondo parametro)"],
+    ["configurazione-casa", "", 1, "plancia che comincia per «config»"],
+    ["home", "", 1, "Panoramica"],
+    ["map", "", 1, "plancia Mappa"],
+    ["light", "", 1, "riepilogo Luci della Panoramica"],
+    ["security", "", 1, "riepilogo Sicurezza della Panoramica"],
+    ["climate", "", 1, "riepilogo Clima della Panoramica"],
+    ["maintenance", "", 1, "riepilogo Manutenzione della Panoramica"],
+    ["lovelace", "?edit=0", 1, "edit=0"],
+  ]) {
+    await apri();
+    radiceHA.hass = { ...radiceHA.hass, panelUrl: pannello };
+    contesto.location.search = ricerca;
+    await cambiaMappa({ guardiano_v: "2.12.1" });
+    await avanza(61000);
+    verifica(`RICARICA pannello ${nome}: ${atteso ? "si ricarica" : "niente"}`, pagina.ricariche === atteso,
+      pagina.ricariche);
+  }
+  await apri();
+  radiceHA.hass = { ...radiceHA.hass, panels: undefined };
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA senza l'elenco dei pannelli: niente", pagina.ricariche === 0, pagina.ricariche);
+  // Fuoco in un riquadro esterno (iframe in una plancia): li' i tocchi non si vedono.
+  for (const [fuoco, atteso, nome] of [
+    [{ tagName: "IFRAME" }, 0, "fuoco in un iframe"],
+    [{ tagName: "HOME-ASSISTANT", shadowRoot: { activeElement: { tagName: "HUI-IFRAME-CARD",
+      shadowRoot: { activeElement: { tagName: "IFRAME" } } } } }, 0, "fuoco in un iframe dentro gli shadow root"],
+    [{ tagName: "HOME-ASSISTANT", shadowRoot: { activeElement: { tagName: "HUI-ENTITIES-CARD",
+      shadowRoot: { activeElement: null } } } }, 1, "fuoco su un altro elemento"],
+  ]) {
+    await apri();
+    contesto.document.activeElement = fuoco;
+    await cambiaMappa({ guardiano_v: "2.12.1" });
+    await avanza(61000);
+    verifica(`RICARICA ${nome}: ${atteso ? "si ricarica" : "niente"}`, pagina.ricariche === atteso,
+      pagina.ricariche);
+  }
+  delete contesto.document.activeElement;
+  // Finestra di Home Assistant aperta: il suo gestore la segna nella history della pagina.
+  await apri();
+  contesto.history = { state: { dialog: "dialog-area-registry-detail" } };
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA finestra di Home Assistant aperta: niente", pagina.ricariche === 0, pagina.ricariche);
+  contesto.history = { state: { opensDialog: true } };
+  await avanza(1100);
+  verifica("RICARICA finestra chiusa: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  delete contesto.history;
+
+  // Memoria della pagina inservibile: senza, niente (eviterebbe i giri a vuoto).
+  await apri();
+  pagina.memoriaModo = "rotta";
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA memoria della pagina che lancia: niente", pagina.ricariche === 0, pagina.ricariche);
+  await apri();
+  pagina.memoriaModo = "muta";
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA memoria della pagina che non tiene: niente", pagina.ricariche === 0, pagina.ricariche);
+
+  // Collegamento e risveglio.
+  await apri();
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  radiceHA.hass = { ...radiceHA.hass, connected: false };
+  await avanza(70000);
+  verifica("RICARICA Home Assistant scollegato: niente", pagina.ricariche === 0, pagina.ricariche);
+  radiceHA.hass = { ...radiceHA.hass, connected: true };
+  await avanza(1100);
+  verifica("RICARICA ricollegato da poco: aspetta 10 s", pagina.ricariche === 0, pagina.ricariche);
+  await avanza(10000);
+  verifica("RICARICA ricollegato da 10 s: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Home Assistant che si sta avviando: l'indice non avrebbe ancora i moduli di tutte le integrazioni.
+  await apri();
+  radiceHA.hass = { ...radiceHA.hass, config: { state: "STARTING" } };
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(70000);
+  verifica("RICARICA Home Assistant in avvio: niente", pagina.ricariche === 0, pagina.ricariche);
+  radiceHA.hass = { ...radiceHA.hass, config: { state: "RUNNING" } };
+  await avanza(1100);
+  verifica("RICARICA avviato da poco: aspetta 10 s", pagina.ricariche === 0, pagina.ricariche);
+  await avanza(10000);
+  verifica("RICARICA avviato da 10 s: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  await apri();
+  radiceHA.hass = { ...radiceHA.hass, config: {} };
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(61000);
+  verifica("RICARICA frontend senza lo stato di avvio: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Ritorno in primo piano dopo 90 s da nascosta, coi giri regolari (niente buio, stati
+  // riconfermati da nascosta): conta come un tocco, la ricarica aspetta un minuto. Distingue il
+  // tocco segnato al ritorno da uno segnato quando la pagina si nasconde.
+  await apri();
+  await avanza(65000);
+  visibilita(true);
+  fotografiaNuova({});
+  await avanza(90000);
+  visibilita(false);
+  await cambiaMappa({ guardiano_v: "2.12.1" });
+  await avanza(1100);
+  verifica("RICARICA appena tornata in primo piano: niente", pagina.ricariche === 0, pagina.ricariche);
+  await avanza(10000);
+  verifica("RICARICA in primo piano da 10 s: niente (il ritorno conta come un tocco)", pagina.ricariche === 0,
+    pagina.ricariche);
+  await avanza(50000);
+  verifica("RICARICA in primo piano da un minuto: si ricarica", pagina.ricariche === 1, pagina.ricariche);
+  // Risveglio da un'ora di sonno.
+  for (const conVisibilita of [true, false]) {
+    const come = conVisibilita ? "" : " (senza visibilitychange)";
+    await apri();
+    await avanza(65000);
+    if (conVisibilita) visibilita(true);
+    congela(3600000);
+    if (conVisibilita) visibilita(false);
+    // Gli stati in mano sono di prima del buio: anche se dicessero «versione nuova», si aspetta.
+    radiceHA.hass.states[MAPPA].attributes.guardiano_v = "2.12.1";
+    await avanza(3000);
+    verifica(`RICARICA risveglio con gli stati di prima${come}: niente`, pagina.ricariche === 0, pagina.ricariche);
+    fotografiaNuova({});
+    await avanza(1100);
+    verifica(`RICARICA fotografia nuova dopo il risveglio${come}: niente`, pagina.ricariche === 0,
+      pagina.ricariche);
+    await avanza(10000);
+    verifica(`RICARICA 10 s dopo la fotografia nuova${come}: niente (il risveglio conta come un tocco)`,
+      pagina.ricariche === 0, pagina.ricariche);
+    await avanza(50000);
+    verifica(`RICARICA un minuto dopo la fotografia nuova${come}: si ricarica`, pagina.ricariche === 1,
+      pagina.ricariche);
+  }
+
+  delete contesto.location;
+  delete contesto.sessionStorage;
+  delete contesto.document.getElementsByTagName;
+  delete contesto.document.getElementById;
 }
 
 prove().then(() => {

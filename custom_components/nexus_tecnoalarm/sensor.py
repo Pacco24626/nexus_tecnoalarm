@@ -239,6 +239,11 @@ class MappaAllarmeSensor(SensorEntity):
                 opzioni.get(CONF_ENTRY_IOS_SOUND), DEFAULT_ENTRY_IOS_SOUND, self._suono_in_www
             ),
             "suono_allarme": suono_pagina(SUONO_ALLARME_PAGINA, SUONO_ALLARME_PAGINA),
+            # Versione del guardiano che Home Assistant fa caricare adesso: una pagina aperta
+            # prima di un aggiornamento ne ha un'altra e si ricarica da sola (dalla 2.12.0).
+            "guardiano_v": (
+                (self.hass.data.get(DOMAIN) or {}).get("guardiano_v") if self.hass else None
+            ),
         }
 
     def _cerca_interruttore(self) -> str | None:

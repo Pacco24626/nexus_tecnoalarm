@@ -254,9 +254,29 @@ Si accende in **due posti**:
 > voci per lo stesso dispositivo). In alternativa si imposta nell'app un indirizzo unico.
 > L'indirizzo interno va scritto **come nome**, non come IP.
 
-**Dopo un aggiornamento ogni dispositivo va ricaricato una volta**: alla prima apertura
-usa ancora il guscio in cache, alla seconda è a posto. Nell'app companion basta chiuderla
-e riaprirla, oppure *Impostazioni → App companion → Ricarica frontend*.
+**Dopo un aggiornamento** una pagina sempre aperta continua a usare la versione con cui si è
+aperta. Dalla 2.12.0, dopo l'aggiornamento e il riavvio di Home Assistant, sui dispositivi
+abilitati la pagina si ricarica da sola, una volta, appena è a riposo: Home Assistant avviato
+e collegato, nessun programma nel tempo di ingresso o in allarme, tastierino chiuso, nessun
+suono, niente in corso al videocitofono Nexus (dalla sua 0.3.16 chiamate, conversazioni e
+suonate recenti; con le versioni prima solo la sua plancia o il riquadro del fuoriporta
+aperti) e nessun tocco sullo
+schermo nell'ultimo minuto (anche lo schermo che si sveglia conta come un tocco). Succede solo
+nelle plance e nella Panoramica, mai mentre si modifica una plancia, con una finestra di Home
+Assistant aperta (impostazioni di un'entità o di un'area, «Modifica Panoramica») né col fuoco
+in una pagina web dentro una card: nelle Impostazioni, negli Strumenti per sviluppatori, nei
+componenti aggiuntivi e negli altri pannelli la pagina resta com'è finché non la
+ricarichi tu. Gli altri dispositivi si ricaricano
+a mano: nell'app companion basta chiuderla e riaprirla, oppure *Impostazioni → App companion →
+Ricarica frontend*. Con Home Assistant precedente al 2026.11 la pagina ricaricata può arrivare
+ancora dalla cache del browser, con la versione di prima: non riprova (niente ricariche a
+catena) e la versione nuova arriva alla prossima ricarica fatta a mano. Dove il suono parte
+solo dopo un tocco, dopo la ricarica il tocco serve di nuovo.
+
+**Aggiornando alla 2.12.0** la pagina già aperta non sa ancora ricaricarsi: dopo
+l'aggiornamento e il riavvio di Home Assistant, sui tablet a muro chiudi l'app Home Assistant
+e riaprila **una volta**, poi rientra in Accesso Guidato. Dagli aggiornamenti successivi non
+serve più.
 
 Due limiti: a schermo spento la pagina è congelata, quindi il tastierino compare appena
 tocchi; e un tastierino che si presenta da solo lo vede anche chi è entrato senza averne

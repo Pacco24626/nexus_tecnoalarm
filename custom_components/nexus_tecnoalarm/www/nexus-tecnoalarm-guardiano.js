@@ -10,6 +10,10 @@
  * Guidato iOS non fa suonare le notifiche: vedi «Suoneria in pagina» piu' sotto
  * e il «Suonatore comune Nexus», condiviso col videocitofono.
  *
+ * Sempre dalla 2.12.0, dopo un aggiornamento dell'integrazione una pagina
+ * sempre aperta si ricarica da sola, a riposo, per prendere il guardiano
+ * nuovo: vedi «Ricarica dopo un aggiornamento» piu' sotto.
+ *
  * PERCHE' E' UN FILE A SE'
  *
  * Una scheda Lovelace esiste solo mentre la sua vista e' a schermo: se il
@@ -45,6 +49,14 @@ const PRIO_INGRESSO = 30;
 const GIRO_SUONO_MS = 1000;
 // Giro della suoneria saltato per piu' di cosi': la pagina era congelata (vedi addormenta).
 const BUIO_MS = 3 * GIRO_SUONO_MS;
+// Ricarica dopo un aggiornamento (dalla 2.12.0): chiave della pagina (una volta per versione),
+// tempo senza tocchi e quiete dopo un momento di passaggio (risveglio, riconnessione, avvio di
+// Home Assistant) prima di ricaricare, pannelli dove si puo' ricaricare (le plance e la
+// Panoramica coi suoi riepiloghi).
+const CHIAVE_RICARICA = "nexus_tecnoalarm_ricarica";
+const RIPOSO_TOCCO_MS = 60000;
+const RIPOSO_PASSAGGIO_MS = 10000;
+const PANNELLI_RICARICABILI = new Set(["lovelace", "home", "light", "security", "climate", "maintenance"]);
 
 /** L'identita' di questo dispositivo, o null. Non lancia mai. */
 function identitaDispositivo() {
@@ -109,7 +121,68 @@ async function caricaScheda() {
   return Boolean(window.customElements.get(NOME_SCHEDA));
 }
 
-// ====================== Suonatore comune Nexus (v1) ======================
+/**
+ * La versione con cui questa pagina ha caricato il guardiano: il «v» dell'indirizzo che Home
+ * Assistant ha messo nella pagina (`import("...?v=...")` in uno script, o il src di un tag
+ * `<script>`). Null se non si trova. Non lancia mai.
+ */
+function versioneCaricata(percorso) {
+  try {
+    const tutti = document.getElementsByTagName("script");
+    for (let i = 0; i < tutti.length; i++) {
+      const testo = tutti[i].src || tutti[i].textContent || "";
+      const k = testo.indexOf(`${percorso}?v=`);
+      if (k < 0) continue;
+      const m = /^[^"'`\s)&#]+/.exec(testo.slice(k + percorso.length + 3));
+      if (m) return m[0];
+    }
+  } catch (errore) {
+    // Pagina senza script leggibili: niente ricarica.
+  }
+  return null;
+}
+
+/** Il fuoco e' dentro un riquadro esterno (iframe), anche dentro gli shadow root. */
+function fuocoInRiquadro() {
+  let a = document.activeElement;
+  for (let n = 0; a && a.shadowRoot && a.shadowRoot.activeElement && n < 64; n++) a = a.shadowRoot.activeElement;
+  return Boolean(a && a.tagName === "IFRAME");
+}
+
+/**
+ * Una pagina che si puo' ricaricare: una plancia o la Panoramica (pannelli «lovelace» e «home»
+ * coi suoi riepiloghi), non in modifica, senza una finestra di Home Assistant aperta, senza il
+ * fuoco in un riquadro esterno (iframe, dove i tocchi non si vedono). Altrove (impostazioni,
+ * strumenti, componenti aggiuntivi e i loro pannelli, registri, pannelli personalizzati) ci
+ * puo' essere lavoro non salvato.
+ */
+function paginaRicaricabile(hass) {
+  const pannello = hass.panels && hass.panelUrl ? hass.panels[hass.panelUrl] : null;
+  if (!pannello || !PANNELLI_RICARICABILI.has(pannello.component_name)) return false;
+  const luogo = window.location;
+  if (!luogo || /[?&]edit=1(&|$)/.test(String(luogo.search || ""))) return false;
+  // Finestra di Home Assistant aperta (impostazioni di un'entita' o di un'area, «Modifica
+  // Panoramica», vista di un'entita'): il suo gestore la segna nella history della pagina.
+  const stato = window.history ? window.history.state : null;
+  if (stato && stato.dialog) return false;
+  return !fuocoInRiquadro();
+}
+
+/**
+ * Suoni in corso o in attesa (anche del videocitofono) o videocitofono Nexus occupato: dalla
+ * 0.3.16 lo dice lui (chiamata, conversazione anche dalla card, suonata recente, plancia o
+ * riquadro aperti); con le versioni prima si vedono solo la sua plancia o il riquadro del
+ * fuoriporta aperti (lo stesso elemento).
+ */
+function altriAlLavoro() {
+  const S = window.__nexusSuonatore;
+  if (S && typeof S.occupato === "function" && S.occupato()) return true;
+  if (typeof window.__nexusVdcOccupato === "function" && window.__nexusVdcOccupato()) return true;
+  return Boolean(typeof document.getElementById === "function" &&
+    document.getElementById("nexus-vdc-overlay"));
+}
+
+// ====================== Suonatore comune Nexus (v2) ======================
 // STESSO BLOCCO nel guardiano di Nexus Videocitofono e in quello di Nexus Tecnoalarm: va tenuto
 // identico nei due file. Il primo che si carica crea il suonatore su window, l'altro lo riusa;
 // una versione piu' nuova sostituisce la vecchia (chi lo usa lo richiede a ogni giro, mai una
@@ -128,7 +201,7 @@ async function caricaScheda() {
 // suono a ripetizione riparte (quello a volte, se iOS l'ha fermato), e ogni 3 s si riprova se
 // risulta fermo.
 function nexusSuonatore() {
-  var VER = 1;
+  var VER = 2; // 2: occupato()
   var vec = window.__nexusSuonatore;
   if (vec && vec.ver >= VER) return vec;
   var S = { ver: VER };
@@ -256,6 +329,8 @@ function nexusSuonatore() {
     scegli();
   };
   S.spegni = function () { richieste = {}; ferma(); };
+  // Un suono in corso o in attesa? (la ricarica della pagina dopo un aggiornamento aspetta)
+  S.occupato = function () { return Object.keys(richieste).length > 0; };
   // Tocco con l'audio bloccato da iOS: dentro il gesto play() e' permesso. Prima si toglie un
   // «una volta» scaduto; se l'elemento e' gia' partito (tocco precedente) non si ricomincia.
   function gesto() {
@@ -289,7 +364,7 @@ function nexusSuonatore() {
   window.__nexusSuonatore = S;
   return S;
 }
-// ==================== fine Suonatore comune Nexus (v1) ====================
+// ==================== fine Suonatore comune Nexus (v2) ====================
 
 function avviaGuardiano() {
   if (window.__nexusTecnoalarmGuardiano) return;
@@ -496,6 +571,62 @@ function avviaGuardiano() {
     }
     chiediSuoni(ultimiSuoni);
   };
+
+  // --- Ricarica dopo un aggiornamento ----------------------------------------
+  // Una pagina sempre aperta (tablet a muro) continua a usare il guardiano con cui si e' aperta:
+  // dopo un aggiornamento dell'integrazione si ricarica da sola, per prendere quello nuovo. La
+  // versione di questa pagina e' quella del suo indirizzo (versioneCaricata), quella attuale la
+  // dice la mappa (`guardiano_v`). Una volta per versione (sessionStorage: se la pagina ricaricata
+  // avesse ancora il guardiano vecchio, niente giri a vuoto), solo dove si apre il tastierino
+  // automatico e solo a riposo: stati confermati dopo un buio, nessun programma in ingresso o in
+  // allarme (quindi tastierino chiuso e niente suoni dell'allarme), nessun suono del videocitofono
+  // ne' videocitofono occupato, nessun tocco nell'ultimo minuto (tempo di parete: il sonno conta
+  // come quiete; il risveglio conta come un tocco, perche' il tocco che sveglia lo schermo non
+  // arriva alla pagina), Home Assistant avviato del tutto e collegato, e 10 s di quiete dopo ogni
+  // momento di passaggio (buio, riconnessione, avvio): intanto il videocitofono decide una
+  // suonata arrivata mentre la pagina dormiva. Solo nelle plance e nella Panoramica
+  // (paginaRicaricabile).
+  const miaVersione = versioneCaricata(BASE_PREDEFINITA + FILE_GUARDIANO);
+  let ultimoTocco = Date.now(); // apertura della pagina: il primo minuto vale come un tocco
+  let quieteDa = Date.now(); // ultimo momento di passaggio
+  const segnaTocco = () => { ultimoTocco = Date.now(); };
+  const passaggio = () => { quieteDa = Date.now(); };
+  document.addEventListener("pointerdown", segnaTocco, true);
+  document.addEventListener("keydown", segnaTocco, true);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) segnaTocco(); });
+  const forseRicarica = () => {
+    const hass = hassCorrente();
+    const avvio = hass && hass.config && hass.config.state && hass.config.state !== "RUNNING";
+    if (statiAlBuio || !hass || !hass.states || hass.connected === false || avvio) {
+      passaggio();
+      if (statiAlBuio) segnaTocco(); // risveglio, anche senza visibilitychange
+      return;
+    }
+    if (!miaVersione || Date.now() - quieteDa < RIPOSO_PASSAGGIO_MS) return;
+    const mappa = mappaSuono(hass);
+    const att = (mappa && mappa.attributes) || {};
+    const nuova = att.guardiano_v ? String(att.guardiano_v) : "";
+    if (!nuova || nuova === miaVersione) return;
+    if (!att.tastierino_preallarme || !abilitatoQui(att)) return;
+    // Un programma in ingresso o in allarme: si aspetta. Copre tastierino e suoni dell'allarme
+    // (il tastierino si apre e si suona solo allora), e il «pending» di un gateway vecchio.
+    for (const p of Array.isArray(att.programmi) ? att.programmi : []) {
+      const s = p && p.entity_id ? hass.states[p.entity_id] : null;
+      if (s && (s.state === "pending" || s.state === "triggered")) return;
+    }
+    if (Date.now() - ultimoTocco < RIPOSO_TOCCO_MS) return;
+    if (altriAlLavoro() || !paginaRicaricabile(hass)) return;
+    try {
+      const memoria = window.sessionStorage;
+      if (memoria.getItem(CHIAVE_RICARICA) === nuova) return;
+      memoria.setItem(CHIAVE_RICARICA, nuova);
+      if (memoria.getItem(CHIAVE_RICARICA) !== nuova) return;
+    } catch (errore) {
+      return; // senza la memoria della pagina non si puo' evitare il giro a vuoto
+    }
+    window.location.reload();
+  };
+
   const giroSuono = () => {
     // Giro saltato a lungo: pagina congelata (anche senza visibilitychange, in Accesso Guidato,
     // o con un giro che al risveglio arriva prima di visibilitychange) o, da nascosta, giri
@@ -511,6 +642,7 @@ function avviaGuardiano() {
     }
     ultimoGiro = Date.now();
     try { valutaSuono(); } catch (errore) { console.error("nexus-tecnoalarm: suoneria", errore); }
+    try { forseRicarica(); } catch (errore) { console.error("nexus-tecnoalarm: ricarica", errore); }
   };
   window.setInterval(giroSuono, GIRO_SUONO_MS);
 

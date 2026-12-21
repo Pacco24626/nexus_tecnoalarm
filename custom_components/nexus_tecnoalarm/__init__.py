@@ -168,6 +168,9 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     add_extra_js_url(
         hass, f"{CARD_URL_BASE}/{GUARDIANO_FILENAME}?v={integration.version}"
     )
+    # La stessa versione va nella mappa (`guardiano_v`): una pagina che ha caricato un
+    # guardiano diverso, aperta prima di un aggiornamento, si ricarica da sola a riposo.
+    dominio["guardiano_v"] = str(integration.version)
 
     async def _registra_tutte() -> None:
         for nome, url in urls.items():
