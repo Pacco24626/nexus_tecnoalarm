@@ -207,6 +207,10 @@ let interruttoreNellaMappa = null;
 // e nessun programma va mai in 'triggered'.
 let ingressoDistinto = true;
 
+// Guasti e batterie (gateway 0.8.86): la sezione `guasti` della mappa, o null
+// per un'integrazione/un gateway che non la pubblica.
+let guastiNellaMappa = null;
+
 function statoMappa(rifiuti = {}) {
   return stato(MAPPA, "5", {
     ruolo: "mappa_allarme",
@@ -231,14 +235,16 @@ function statoMappa(rifiuti = {}) {
     ...tastierinoNellaMappa,
     ...(interruttoreNellaMappa ? { interruttore_tastiera: interruttoreNellaMappa } : {}),
     ingresso_distinto: ingressoDistinto,
+    ...(guastiNellaMappa ? { guasti: guastiNellaMappa } : {}),
     rifiuti,
   });
 }
 
 /** Una prova: una scheda nuova, uno stato iniziale, un gateway finto. */
 function prepara({ totale = "armed_away", notte = "disarmed", rifiuti = {}, porta = "off", allarme = "off", gateway, registro, memorie, spie, scavalco, esclusaPorta = false, config, zoneSenzaArea: senzaArea = false, tastierino, tastiera,
-  gatewayVecchio = false, amministratore = true }) {
+  gatewayVecchio = false, amministratore = true, guasti }) {
   timer.length = 0;
+  guastiNellaMappa = guasti ? guasti.mappa : null;
   memorieNellaMappa = memorie !== undefined;
   spieNellaMappa = spie || {};
   scavalcoNellaMappa = Boolean(scavalco);
@@ -271,6 +277,10 @@ function prepara({ totale = "armed_away", notte = "disarmed", rifiuti = {}, port
   }
 
   if (scavalcoNellaMappa) casa.stati["switch.consenti"] = stato("switch.consenti", "off");
+
+  for (const [id, [valore, attributi]] of Object.entries((guasti && guasti.stati) || {})) {
+    casa.stati[id] = stato(id, valore, attributi || {});
+  }
 
   if (interruttoreNellaMappa) {
     casa.stati[interruttoreNellaMappa] = stato(interruttoreNellaMappa, tastiera);
@@ -1837,6 +1847,228 @@ async function prove() {
     await avanza(1500);
     verifica("scavalco senza stato: il dialogo offre lo stesso «Inserisci comunque»",
       Boolean(azioneDialogo(scheda, "Inserisci comunque")));
+  }
+
+  // -------------------------------------------------------------------------
+  // Guasti e batterie (gateway 0.8.86)
+  // -------------------------------------------------------------------------
+  {
+    // La mappa e gli stati come li ha la TP8-88 di prova il 31/12/2026: la
+    // batteria della sirena bus 1 e' bassa, e con lei si accendono la spia
+    // generale della batteria e quella dei guasti.
+    const B = "binary_sensor.centrale_tecnoalarm_";
+    const attributiSirena = {
+      dispositivo: "Sirena bus 1", famiglia: "sirena_bus", numero: 1,
+      presenza: "presente", segnalazioni: ["batteria bassa"],
+    };
+    const tranquillo = (nome, famiglia, numero, extra = {}) => ({
+      dispositivo: nome, famiglia, numero, presenza: "presente", segnalazioni: [], ...extra,
+    });
+    const mappaGuasti = {
+      generali: {
+        guasto: `${B}guasto_generale`,
+        batteria: `${B}batteria_bassa_generale`,
+        rete: `${B}mancanza_rete_generale`,
+      },
+      dispositivi: [
+        { chiave: "centrale", famiglia: "centrale", numero: null, nome: "Centrale",
+          entita: { batteria: `${B}batteria_centrale`, rete: `${B}mancanza_rete_centrale` } },
+        { chiave: "sirena_bus_1", famiglia: "sirena_bus", numero: 1, nome: "Sirena bus 1",
+          entita: { batteria: `${B}batteria_sirena_bus_1`, guasto: `${B}guasto_sirena_bus_1` } },
+        ...[1, 2, 3].map((n) => ({
+          chiave: `modulo_${n}`, famiglia: "modulo", numero: n, nome: `Modulo di ingresso ${n}`,
+          entita: { guasto: `${B}guasto_modulo_di_ingresso_${n}` },
+        })),
+      ],
+    };
+    const statiVeri = () => ({
+      [`${B}guasto_generale`]: ["on", { device_class: "problem" }],
+      [`${B}batteria_bassa_generale`]: ["on", { device_class: "problem" }],
+      [`${B}mancanza_rete_generale`]: ["off", { device_class: "problem" }],
+      [`${B}batteria_centrale`]: ["off", tranquillo("Centrale", "centrale", 1)],
+      [`${B}mancanza_rete_centrale`]: ["off", tranquillo("Centrale", "centrale", 1)],
+      [`${B}batteria_sirena_bus_1`]: ["on", attributiSirena],
+      [`${B}guasto_sirena_bus_1`]: ["off", attributiSirena],
+      ...Object.fromEntries([1, 2, 3].map((n) => [
+        `${B}guasto_modulo_di_ingresso_${n}`,
+        ["off", tranquillo(`Modulo di ingresso ${n}`, "modulo", n, { alimentato: false })],
+      ])),
+    });
+    const righe = (scheda) => scheda._el.guasti.elenco.figli.map((riga) => ({
+      nome: riga.figli[1].figli[0].textContent,
+      testo: riga.figli[1].figli[1].textContent,
+      icona: riga.figli[0].getAttribute("icon"),
+    }));
+    const cambiaStato = (casa, id, valore, attributi) => {
+      casa.stati[id] = stato(id, valore, attributi || casa.stati[id].attributes);
+    };
+
+    {
+      const { scheda, casa, pubblica } = prepara({ guasti: { mappa: mappaGuasti, stati: statiVeri() } });
+      const sezione = scheda._el.guasti.sezione;
+      verifica("guasti: la batteria bassa della sirena apre la sezione", sezione.hidden === false);
+      verifica("guasti: una riga sola, del dispositivo, con il testo del gateway",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Sirena bus 1", testo: "Batteria bassa", icona: "mdi:battery-alert-variant-outline" },
+        ]), JSON.stringify(righe(scheda)));
+      verifica("guasti: le spie generali tacciono se un dispositivo spiega il guasto",
+        !righe(scheda).some((r) => r.nome === "Segnalazione generale"));
+      verifica("guasti: conteggio dei dispositivi",
+        scheda._el.guasti.conteggio.textContent === "1 dispositivo",
+        scheda._el.guasti.conteggio.textContent);
+
+      const figli = scheda._el.card.figli;
+      const contiene = (nodo, cercato) => nodo === cercato || nodo.figli.some((f) => contiene(f, cercato));
+      const posto = figli.indexOf(sezione);
+      verifica("guasti: sotto i programmi, sopra le zone",
+        posto > 0 && contiene(figli[posto - 1], scheda._el.messaggio)
+          && [...scheda._el.zone.values()].every((z) => contiene(figli[posto + 1], z.tessera)),
+        posto);
+
+      // Il segnale cambia ma resta acceso: e' un cambio di attributi, e la
+      // riga deve seguirlo.
+      cambiaStato(casa, `${B}batteria_sirena_bus_1`, "on", { ...attributiSirena, segnalazioni: ["batteria KO"] });
+      pubblica();
+      verifica("guasti: il testo segue le segnalazioni anche a stato invariato",
+        righe(scheda)[0] && righe(scheda)[0].testo === "Batteria KO", JSON.stringify(righe(scheda)));
+
+      // La batteria nuova: prima le spie generali (ogni ~15 s), poi il giro
+      // dei dispositivi. La sezione deve sparire.
+      cambiaStato(casa, `${B}guasto_generale`, "off");
+      cambiaStato(casa, `${B}batteria_bassa_generale`, "off");
+      pubblica();
+      verifica("guasti: con le generali spente resta la riga del dispositivo",
+        sezione.hidden === false && righe(scheda).length === 1 && righe(scheda)[0].nome === "Sirena bus 1");
+      cambiaStato(casa, `${B}batteria_sirena_bus_1`, "off", { ...attributiSirena, segnalazioni: [] });
+      cambiaStato(casa, `${B}guasto_sirena_bus_1`, "off", { ...attributiSirena, segnalazioni: [] });
+      pubblica();
+      verifica("guasti: batteria cambiata, la sezione sparisce",
+        sezione.hidden === true && righe(scheda).length === 0);
+    }
+
+    {
+      // Va via la corrente con la sirena gia' scarica: la rete generale si
+      // accende entro 15 s, la rete della centrale solo quando il gateway la
+      // rilegge (o mai, se la centrale a quel comando non risponde). La sirena
+      // spiega la batteria, non la corrente.
+      const stati = statiVeri();
+      stati[`${B}mancanza_rete_generale`] = ["on", { device_class: "problem" }];
+      const { scheda, casa, pubblica } = prepara({ guasti: { mappa: mappaGuasti, stati } });
+      verifica("guasti: sirena scarica e rete generale, la mancanza rete non si nasconde",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Sirena bus 1", testo: "Batteria bassa", icona: "mdi:battery-alert-variant-outline" },
+          { nome: "Segnalazione generale", testo: "Mancanza rete", icona: "mdi:power-plug-off-outline" },
+        ]), JSON.stringify(righe(scheda)));
+      verifica("guasti: il conteggio resta dei dispositivi",
+        scheda._el.guasti.conteggio.textContent === "1 dispositivo");
+
+      // Il gateway rilegge la centrale: la rete la spiega lei.
+      cambiaStato(casa, `${B}mancanza_rete_centrale`, "on",
+        { dispositivo: "Centrale", segnalazioni: ["mancanza rete"] });
+      pubblica();
+      verifica("guasti: la centrale spiega la rete, la riga generale se ne va",
+        JSON.stringify(righe(scheda).map((r) => r.nome)) === JSON.stringify(["Centrale", "Sirena bus 1"]),
+        JSON.stringify(righe(scheda)));
+
+      // Le righe non cambiano se cambia solo una zona: niente DOM rifatto.
+      const prima = scheda._el.guasti.elenco.figli[0];
+      casa.stati["binary_sensor.porta"] = stato("binary_sensor.porta", "on", { device_class: "door" });
+      pubblica();
+      verifica("guasti: una zona che cambia non rifa' le righe",
+        scheda._el.guasti.elenco.figli[0] === prima);
+    }
+
+    {
+      // Il modulo porta la mancanza rete sul suo guasto, con il testo.
+      const stati = statiVeri();
+      stati[`${B}batteria_sirena_bus_1`] = ["off", { ...attributiSirena, segnalazioni: [] }];
+      stati[`${B}batteria_bassa_generale`] = ["off", { device_class: "problem" }];
+      stati[`${B}mancanza_rete_generale`] = ["on", { device_class: "problem" }];
+      stati[`${B}guasto_modulo_di_ingresso_2`] = ["on",
+        tranquillo("Modulo di ingresso 2", "modulo", 2, { segnalazioni: ["mancanza rete"], alimentato: true })];
+      const { scheda } = prepara({ guasti: { mappa: mappaGuasti, stati } });
+      verifica("guasti: la rete spiegata dal testo del modulo non si ripete",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Modulo di ingresso 2", testo: "Mancanza rete", icona: "mdi:alert-circle-outline" },
+        ]), JSON.stringify(righe(scheda)));
+    }
+
+    {
+      // Le generali accese prima che il gateway rilegga i dispositivi.
+      const stati = statiVeri();
+      stati[`${B}batteria_sirena_bus_1`] = ["off", { ...attributiSirena, segnalazioni: [] }];
+      stati[`${B}guasto_sirena_bus_1`] = ["off", { ...attributiSirena, segnalazioni: [] }];
+      const { scheda, casa, pubblica } = prepara({ guasti: { mappa: mappaGuasti, stati } });
+      verifica("guasti: nessun dispositivo, parlano le generali (senza il guasto doppione)",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Segnalazione generale", testo: "Batteria bassa", icona: "mdi:battery-alert-variant-outline" },
+        ]), JSON.stringify(righe(scheda)));
+      verifica("guasti: la riga generale non conta come dispositivo",
+        scheda._el.guasti.conteggio.textContent === "");
+
+      cambiaStato(casa, `${B}batteria_bassa_generale`, "off");
+      pubblica();
+      verifica("guasti: il solo guasto generale si dice da solo",
+        righe(scheda).length === 1 && righe(scheda)[0].testo === "Guasto"
+          && righe(scheda)[0].icona === "mdi:alert-circle-outline", JSON.stringify(righe(scheda)));
+
+      cambiaStato(casa, `${B}mancanza_rete_generale`, "on");
+      cambiaStato(casa, `${B}batteria_bassa_generale`, "on");
+      pubblica();
+      verifica("guasti: rete e batteria insieme, icona della rete",
+        righe(scheda).length === 1 && righe(scheda)[0].testo === "Mancanza rete, batteria bassa"
+          && righe(scheda)[0].icona === "mdi:power-plug-off-outline", JSON.stringify(righe(scheda)));
+
+      for (const id of Object.keys(stati)) cambiaStato(casa, id, "unavailable");
+      pubblica();
+      verifica("guasti: gateway non disponibile, nessuna riga inventata",
+        scheda._el.guasti.sezione.hidden === true);
+    }
+
+    {
+      // Due segnali accesi sulla stessa sirena, con le stesse segnalazioni
+      // ripetute su tutte e due le entita' (gli attributi sono del dispositivo).
+      const stati = statiVeri();
+      const doppio = { ...attributiSirena, segnalazioni: ["batteria bassa", "guasto lampada"] };
+      stati[`${B}batteria_sirena_bus_1`] = ["on", doppio];
+      stati[`${B}guasto_sirena_bus_1`] = ["on", doppio];
+      stati[`${B}guasto_modulo_di_ingresso_3`] = ["on", { segnalazioni: [] }];
+      const { scheda } = prepara({ guasti: { mappa: mappaGuasti, stati } });
+      verifica("guasti: segnalazioni unite senza doppioni, nome di riserva dalla mappa",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Sirena bus 1", testo: "Batteria bassa, guasto lampada", icona: "mdi:battery-alert-variant-outline" },
+          { nome: "Modulo di ingresso 3", testo: "Guasto", icona: "mdi:alert-circle-outline" },
+        ]), JSON.stringify(righe(scheda)));
+      verifica("guasti: due dispositivi nel conteggio",
+        scheda._el.guasti.conteggio.textContent === "2 dispositivi");
+    }
+
+    {
+      // Il dispositivo sparisce dall'impianto: il gateway ritira le entita' e
+      // l'integrazione lo toglie dalla mappa.
+      const { scheda, casa, pubblica } = prepara({ guasti: { mappa: mappaGuasti, stati: statiVeri() } });
+      guastiNellaMappa = {
+        ...mappaGuasti,
+        dispositivi: mappaGuasti.dispositivi.filter((d) => d.chiave !== "sirena_bus_1"),
+      };
+      delete casa.stati[`${B}batteria_sirena_bus_1`];
+      delete casa.stati[`${B}guasto_sirena_bus_1`];
+      cambiaStato(casa, `${B}guasto_generale`, "off");
+      cambiaStato(casa, `${B}batteria_bassa_generale`, "off");
+      casa.stati[MAPPA] = statoMappa();
+      pubblica();
+      verifica("guasti: dispositivo ritirato, la sua riga sparisce",
+        scheda._el.guasti.sezione.hidden === true);
+    }
+
+    {
+      const { scheda } = prepara({});
+      verifica("guasti: gateway senza guasti, sezione nascosta e nessun errore",
+        scheda._el.guasti.sezione.hidden === true && scheda._el.guasti.elenco.figli.length === 0);
+      verifica("guasti: funzione pura, mappa senza guasti",
+        contesto.righeGuasti({}, {}).length === 0
+          && contesto.righeGuasti({ guasti: { dispositivi: "rotto", generali: null } }, {}).length === 0);
+    }
   }
 }
 

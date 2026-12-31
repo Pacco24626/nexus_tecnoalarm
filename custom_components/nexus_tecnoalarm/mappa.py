@@ -12,6 +12,8 @@ dispositivo e le distingue per prefisso dell'unique_id:
     tec_t_<n>_v30        telecomando   switch
     tec_gen_alarm_v30    allarme generale della centrale
     tec_p_<n>_zoneap     zone aperte del programma <n>   binary_sensor
+    tec_<x>_generale     guasto, batteria, rete: le spie generali (0.8.86)
+    tec_disp_<chiave>_<segnale>   batteria, guasto, rete di un dispositivo (0.8.86)
 
 Il numero dopo il prefisso e' quello della programmazione della centrale, ed e'
 l'ordine in cui la scheda li mostra. Va confrontato come numero: in ordine
@@ -54,6 +56,38 @@ _SCHEMA = re.compile(r"^tec_([zpt])_(\d+)_v\d+$")
 # lo schema numerato con la versione, quindi senza una regola sua finirebbe
 # scartata in silenzio come qualunque entita' estranea.
 _SCHEMA_ZONE_APERTE = re.compile(r"^tec_p_(\d+)_zoneap$")
+
+# Guasti e batterie (gateway 0.8.86). Le tre spie generali vengono dallo stato
+# della centrale; quelle per dispositivo nascono e spariscono con l'impianto -
+# il gateway le pubblica solo per i dispositivi presenti o appresi - e quindi
+# si riconoscono dalla famiglia dell'unique_id, mai da un elenco fisso. I nomi
+# no: possono cambiare, gli unique_id no.
+_ID_GENERALI = {
+    "tec_guasto_generale": "guasto",
+    "tec_batteria_generale": "batteria",
+    "tec_rete_generale": "rete",
+}
+# tec_disp_<chiave>_<segnale>: il segnale e' l'ultima parola (batteria, guasto,
+# rete), la chiave tutto quello che sta in mezzo (centrale, sirena_bus_1,
+# modulo_3...). Il segnale non e' chiuso in un elenco: uno nuovo del gateway
+# deve arrivare alla scheda, non sparire in silenzio.
+_SCHEMA_DISPOSITIVO = re.compile(r"^tec_disp_([a-z][a-z0-9_]*)_([a-z]+)$")
+_SCHEMA_CHIAVE = re.compile(r"^(.*?)(?:_(\d+))?$")
+# L'ordine in cui la scheda elenca i dispositivi: la centrale, poi le sirene,
+# poi il resto. Una famiglia sconosciuta va in fondo invece di sparire.
+_ORDINE_FAMIGLIE = (
+    "centrale", "sirena_bus", "sirena_radio", "modulo", "tastiera_bus", "tastiera_radio",
+)
+# Il nome di riserva, per quando lo stato non porta ancora l'attributo
+# «dispositivo» del gateway (che e' quello che la scheda preferisce).
+_NOMI_FAMIGLIE = {
+    "centrale": "Centrale",
+    "sirena_bus": "Sirena bus",
+    "sirena_radio": "Sirena radio",
+    "modulo": "Modulo di ingresso",
+    "tastiera_bus": "Tastiera bus",
+    "tastiera_radio": "Tastiera radio",
+}
 _SEZIONI = {"z": "zone", "p": "programmi", "t": "telecomandi"}
 _NOMI_PREDEFINITI = {"z": "Zona", "p": "Programma", "t": "Telecomando"}
 
@@ -135,6 +169,50 @@ class Voce:
     piano: str | None = None
 
 
+def guasti_vuoti() -> dict[str, Any]:
+    """La sezione dei guasti senza entita': gateway prima della 0.8.86.
+
+    Le chiavi ci sono sempre, cosi' la scheda non deve distinguere fra «niente
+    guasti» e «gateway che non li pubblica»: in tutti e due i casi non mostra
+    niente.
+    """
+    return {
+        "generali": {segnale: None for segnale in _ID_GENERALI.values()},
+        "dispositivi": [],
+    }
+
+
+def dispositivo_da_chiave(chiave: str) -> dict[str, Any]:
+    """Famiglia, numero e nome di riserva di un dispositivo, dalla sua chiave.
+
+    «sirena_bus_1» -> famiglia sirena_bus, numero 1, «Sirena bus 1».
+    «centrale» -> famiglia centrale, nessun numero, «Centrale».
+    """
+    corrispondenza = _SCHEMA_CHIAVE.match(chiave)
+    famiglia = corrispondenza.group(1) if corrispondenza else chiave
+    numero = (
+        int(corrispondenza.group(2)) if corrispondenza and corrispondenza.group(2) else None
+    )
+    nome = _NOMI_FAMIGLIE.get(famiglia) or famiglia.replace("_", " ").capitalize()
+    return {
+        "chiave": chiave,
+        "famiglia": famiglia,
+        "numero": numero,
+        "nome": f"{nome} {numero}" if numero is not None else nome,
+        "entita": {},
+    }
+
+
+def _ordine_dispositivo(dispositivo: dict[str, Any]) -> tuple[int, int, str]:
+    famiglia = dispositivo["famiglia"]
+    posto = (
+        _ORDINE_FAMIGLIE.index(famiglia)
+        if famiglia in _ORDINE_FAMIGLIE
+        else len(_ORDINE_FAMIGLIE)
+    )
+    return (posto, dispositivo["numero"] or 0, dispositivo["chiave"])
+
+
 def mappa_vuota() -> dict[str, Any]:
     """La mappa quando la centrale non e' pubblicata su questo Home Assistant."""
     return {
@@ -146,6 +224,7 @@ def mappa_vuota() -> dict[str, Any]:
         "azzera_memorie": None,
         "memorie": None,
         "consenti_zone_aperte": None,
+        "guasti": guasti_vuoti(),
     }
 
 
@@ -175,7 +254,10 @@ def nome_breve(
 
 
 def classifica(voci: Iterable[Voce], nomi_dispositivo: Iterable[str] = ()) -> dict[str, Any]:
-    """Smista le voci del dispositivo in programmi, zone e telecomandi.
+    """Smista le voci del dispositivo in programmi, zone, telecomandi e guasti.
+
+    I guasti sono raggruppati per dispositivo: «Batteria sirena bus 1» e
+    «Guasto sirena bus 1» sono due entita' ma una riga sola nella scheda.
 
     Le entita' disabilitate restano fuori: chi le ha disabilitate non le vuole
     vedere. Quelle con un unique_id che non segue lo schema del gateway —
@@ -187,6 +269,8 @@ def classifica(voci: Iterable[Voce], nomi_dispositivo: Iterable[str] = ()) -> di
     # comparire prima del programma a cui appartengono, e si agganciano alla
     # fine, quando i programmi ci sono tutti.
     spie: dict[int, str] = {}
+    guasti = guasti_vuoti()
+    dispositivi: dict[str, dict[str, Any]] = {}
     risultato: dict[str, Any] = {
         "dispositivo_trovato": True,
         "programmi": [],
@@ -196,6 +280,7 @@ def classifica(voci: Iterable[Voce], nomi_dispositivo: Iterable[str] = ()) -> di
         "azzera_memorie": None,
         "memorie": None,
         "consenti_zone_aperte": None,
+        "guasti": guasti,
     }
 
     for voce in voci:
@@ -204,6 +289,20 @@ def classifica(voci: Iterable[Voce], nomi_dispositivo: Iterable[str] = ()) -> di
         chiave = _ID_SINGOLE.get(voce.unique_id or "")
         if chiave is not None:
             risultato[chiave] = voce.entity_id
+            continue
+
+        segnale = _ID_GENERALI.get(voce.unique_id or "")
+        if segnale is not None:
+            guasti["generali"][segnale] = voce.entity_id
+            continue
+
+        del_dispositivo = _SCHEMA_DISPOSITIVO.match(voce.unique_id or "")
+        if del_dispositivo is not None:
+            chiave_dispositivo, segnale = del_dispositivo.groups()
+            dispositivo = dispositivi.setdefault(
+                chiave_dispositivo, dispositivo_da_chiave(chiave_dispositivo)
+            )
+            dispositivo["entita"][segnale] = voce.entity_id
             continue
 
         spia = _SCHEMA_ZONE_APERTE.match(voce.unique_id or "")
@@ -237,6 +336,8 @@ def classifica(voci: Iterable[Voce], nomi_dispositivo: Iterable[str] = ()) -> di
     # La chiave c'e' sempre, a None con i gateway che non la pubblicano.
     for programma in risultato["programmi"]:
         programma["zone_aperte"] = spie.get(programma["numero"])
+
+    guasti["dispositivi"] = sorted(dispositivi.values(), key=_ordine_dispositivo)
 
     return risultato
 

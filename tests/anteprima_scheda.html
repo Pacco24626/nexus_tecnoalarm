@@ -140,6 +140,38 @@
       state: "off", last_updated: "1", attributes: {} };
   }
 
+  // Guasti e batterie (gateway 0.8.86): la sirena bus 1 con la batteria bassa,
+  // come sulla TP8-88 di prova il 31/12/2026. Con ?guasti=no la sezione deve
+  // sparire, con ?guasti=generale parla solo la spia generale.
+  const GUASTI = new URLSearchParams(location.search).get("guasti") || "sirena";
+  if (!VECCHIO) {
+    const B = "binary_sensor.centrale_tecnoalarm_";
+    stati[MAPPA].attributes.guasti = {
+      generali: { guasto: `${B}guasto_generale`, batteria: `${B}batteria_bassa_generale`,
+        rete: `${B}mancanza_rete_generale` },
+      dispositivi: [
+        { chiave: "centrale", famiglia: "centrale", numero: null, nome: "Centrale",
+          entita: { batteria: `${B}batteria_centrale`, rete: `${B}mancanza_rete_centrale` } },
+        { chiave: "sirena_bus_1", famiglia: "sirena_bus", numero: 1, nome: "Sirena bus 1",
+          entita: { batteria: `${B}batteria_sirena_bus_1`, guasto: `${B}guasto_sirena_bus_1` } },
+      ],
+    };
+    const sirena = GUASTI === "sirena";
+    const generale = GUASTI !== "no";
+    const attributi = { dispositivo: "Sirena bus 1", famiglia: "sirena_bus", numero: 1,
+      presenza: "presente", segnalazioni: sirena ? ["batteria bassa"] : [] };
+    const metti = (id, state, attributes = {}) => {
+      stati[id] = { entity_id: id, state, last_updated: "1", attributes };
+    };
+    metti(`${B}guasto_generale`, generale ? "on" : "off");
+    metti(`${B}batteria_bassa_generale`, generale ? "on" : "off");
+    metti(`${B}mancanza_rete_generale`, "off");
+    metti(`${B}batteria_centrale`, "off", { dispositivo: "Centrale", segnalazioni: [] });
+    metti(`${B}mancanza_rete_centrale`, "off", { dispositivo: "Centrale", segnalazioni: [] });
+    metti(`${B}batteria_sirena_bus_1`, sirena ? "on" : "off", attributi);
+    metti(`${B}guasto_sirena_bus_1`, "off", attributi);
+  }
+
   if (VECCHIO) delete stati[REGISTRO];
   else {
     stati["binary_sensor.memorie"] = { entity_id: "binary_sensor.memorie", state: "on",

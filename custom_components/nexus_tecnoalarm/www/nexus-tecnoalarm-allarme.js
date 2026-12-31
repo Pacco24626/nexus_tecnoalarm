@@ -12,7 +12,7 @@
  * invece di restare ad aspettare un cambio di stato che non arrivera'.
  */
 
-const VERSIONE_SCHEDA = "2.11.0";
+const VERSIONE_SCHEDA = "2.13.0";
 
 // Quanto aspettare l'esito di un disinserimento prima di dire che la centrale
 // non risponde. Il comando passa dalla coda del gateway e dal polling della
@@ -244,6 +244,23 @@ const STILE = `
     text-transform: none;
     letter-spacing: 0;
   }
+
+  /* --- Guasti e batterie (gateway 0.8.86) --------------------------------- */
+  /* Una batteria scarica non e' un allarme: colori dell'attenzione, niente
+     lampeggio. La sezione esiste solo quando c'e' qualcosa da dire. */
+  .guasti { display: flex; flex-direction: column; gap: 6px; }
+  .guasto {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--attenzione-tenue);
+    border: 1px solid var(--attenzione);
+  }
+  .guasto ha-icon { color: var(--attenzione); }
+  .guasto .stato-testo { white-space: normal; }
 
   /* --- Programmi ---------------------------------------------------------- */
   .programmi { display: flex; flex-direction: column; gap: 6px; }
@@ -662,6 +679,114 @@ function assente(stato) {
   return !stato || stato.state === "unavailable" || stato.state === "unknown";
 }
 
+// I testi di riserva, quando lo stato non porta le «segnalazioni» del gateway.
+const TESTI_SEGNALE = { batteria: "batteria bassa", rete: "mancanza rete", guasto: "guasto" };
+const ICONE_SEGNALE = {
+  rete: "mdi:power-plug-off-outline",
+  batteria: "mdi:battery-alert-variant-outline",
+  guasto: "mdi:alert-circle-outline",
+};
+// Con piu' segnali accesi sullo stesso dispositivo, l'icona e' del piu' grave.
+const PRIORITA_SEGNALE = ["rete", "batteria", "guasto"];
+
+function maiuscola(testo) {
+  return testo ? testo.charAt(0).toUpperCase() + testo.slice(1) : testo;
+}
+
+/**
+ * I guasti da mostrare adesso: una riga per dispositivo, {chiave, nome, testo, icona}.
+ *
+ * Le entita' vengono dalla mappa (`guasti`, gateway 0.8.86), raggruppate per
+ * dispositivo dall'integrazione. Il testo lo scrive il gateway nell'attributo
+ * `segnalazioni`, che e' del dispositivo e quindi uguale su tutte le sue
+ * entita': si legge da quelle accese e si uniscono senza doppioni. Il nome e'
+ * l'attributo `dispositivo`, e solo in mancanza quello ricavato dalla chiave.
+ *
+ * Le spie generali si guardano una per una: la batteria generale compare se
+ * nessun dispositivo ha una batteria accesa, la rete generale se nessuno ha la
+ * rete. Basta una sirena scarica per spiegare la batteria, non per spiegare la
+ * corrente che manca: senza questa distinzione una mancanza rete restava
+ * nascosta finche' il gateway non rileggeva la centrale, o per sempre con una
+ * centrale che a quel comando non risponde. Le spie generali spiegate si
+ * tacciono, le altre vanno in una riga «Segnalazione generale» in fondo.
+ *
+ * Il «guasto generale» si accende per batteria bassa o mancanza rete (specifica
+ * Tecnoalarm, pag. 6): accanto a loro, o accanto a un dispositivo, non
+ * aggiungerebbe niente, e si dice solo quando e' l'unica cosa accesa.
+ *
+ * Un'entita' non disponibile non e' un guasto: e' il gateway che tace, e lo
+ * dicono gia' le altre parti della scheda.
+ */
+function righeGuasti(mappa, stati) {
+  const guasti = (mappa && mappa.guasti) || {};
+  const acceso = (id) => Boolean(id) && Boolean(stati[id]) && stati[id].state === "on";
+  const righe = [];
+  // I segnali che un dispositivo gia' spiega. Un modulo di ingresso porta la
+  // mancanza rete sull'entita' del guasto, con il testo: si legge anche quello.
+  const spiegati = new Set();
+
+  for (const dispositivo of Array.isArray(guasti.dispositivi) ? guasti.dispositivi : []) {
+    const entita = (dispositivo && dispositivo.entita) || {};
+    const accesi = Object.keys(entita).filter((segnale) => acceso(entita[segnale]));
+    if (!accesi.length) continue;
+
+    let nome = null;
+    const segnalazioni = [];
+    for (const segnale of accesi) {
+      const attributi = stati[entita[segnale]].attributes || {};
+      if (!nome && typeof attributi.dispositivo === "string" && attributi.dispositivo.trim()) {
+        nome = attributi.dispositivo.trim();
+      }
+      for (const voce of Array.isArray(attributi.segnalazioni) ? attributi.segnalazioni : []) {
+        const testo = typeof voce === "string" ? voce.trim() : "";
+        if (testo && !segnalazioni.includes(testo)) segnalazioni.push(testo);
+      }
+    }
+    if (!segnalazioni.length) {
+      for (const segnale of accesi) segnalazioni.push(TESTI_SEGNALE[segnale] || segnale);
+    }
+    for (const segnale of accesi) spiegati.add(segnale);
+    for (const testo of segnalazioni) {
+      if (/rete/i.test(testo)) spiegati.add("rete");
+      if (/batteria/i.test(testo)) spiegati.add("batteria");
+    }
+    const principale = PRIORITA_SEGNALE.find((segnale) => accesi.includes(segnale));
+    righe.push({
+      chiave: dispositivo.chiave,
+      nome: nome || dispositivo.nome || dispositivo.chiave,
+      testo: maiuscola(segnalazioni.join(", ")),
+      icona: ICONE_SEGNALE[principale] || ICONE_SEGNALE.guasto,
+    });
+  }
+  const generali = guasti.generali || {};
+  const scoperti = ["rete", "batteria"].filter(
+    (segnale) => acceso(generali[segnale]) && !spiegati.has(segnale)
+  );
+  const soloGuasto =
+    acceso(generali.guasto) && !righe.length && !acceso(generali.rete) && !acceso(generali.batteria);
+  if (soloGuasto) scoperti.push("guasto");
+  if (!scoperti.length) return righe;
+  return [
+    ...righe,
+    {
+      chiave: "generale",
+      nome: "Segnalazione generale",
+      testo: maiuscola(scoperti.map((segnale) => TESTI_SEGNALE[segnale]).join(", ")),
+      icona: ICONE_SEGNALE[scoperti[0]],
+    },
+  ];
+}
+
+/** Tutte le entita' dei guasti nella mappa: servono alla firma degli stati. */
+function entitaGuasti(mappa) {
+  const guasti = (mappa && mappa.guasti) || {};
+  const generali = Object.values(guasti.generali || {});
+  const dispositivi = (Array.isArray(guasti.dispositivi) ? guasti.dispositivi : []).flatMap(
+    (dispositivo) => Object.values((dispositivo && dispositivo.entita) || {})
+  );
+  return [...generali, ...dispositivi].filter(Boolean);
+}
+
 /**
  * Il gateway distingue l'ingresso dall'uscita (V0.8.59 e successive)?
  *
@@ -997,6 +1122,7 @@ class NexusTecnoalarmAllarme extends HTMLElement {
     this._disegnaProgrammi(mappa);
     this._disegnaMessaggio();
     this._disegnaDialogo();
+    this._disegnaGuasti(mappa);
     this._disegnaZone(mappa);
     this._disegnaTelecomandi(mappa);
     this._disegnaMemorie(mappa);
@@ -1037,6 +1163,9 @@ class NexusTecnoalarmAllarme extends HTMLElement {
       mappa.interruttore_tastiera,
       ...(mappa.zone || []).map((z) => z.entity_id),
       ...(mappa.telecomandi || []).map((t) => t.entity_id),
+      // Guasti e batterie: anche l'elenco cambia (un dispositivo che sparisce
+      // toglie le sue entita'), e la firma lo segue perche' e' fatta di id.
+      ...entitaGuasti(mappa),
     ];
     return id
       .map((entita) => {
@@ -1133,6 +1262,10 @@ class NexusTecnoalarmAllarme extends HTMLElement {
     card.appendChild(this._el.attesa);
 
     card.appendChild(this._costruisciProgrammi(mappa));
+    // Sotto i programmi e non sopra: i comandi restano sempre allo stesso
+    // posto, anche quando la sezione compare, e il guasto si vede comunque
+    // prima del lungo elenco delle zone.
+    card.appendChild(this._costruisciGuasti());
     card.appendChild(this._costruisciZone(mappa));
     card.appendChild(this._costruisciTelecomandi(mappa));
     card.appendChild(this._costruisciMemorie(mappa));
@@ -1311,6 +1444,54 @@ class NexusTecnoalarmAllarme extends HTMLElement {
       el("div", { classe: "intestazione" }, [el("h3", { testo: "Telecomandi" })]),
       griglia,
     ]);
+  }
+
+  /**
+   * Guasti e batterie, a comparsa: nascosta finche' non c'e' niente da dire.
+   *
+   * Le righe si rifanno a ogni disegno invece di stare in una struttura fissa:
+   * i dispositivi nascono e spariscono con l'impianto, e le righe accese sono
+   * quasi sempre zero o una.
+   */
+  _costruisciGuasti() {
+    const conteggio = el("span", { classe: "conteggio" });
+    const elenco = el("div", { classe: "guasti" });
+    const sezione = el("section", { classe: "blocco", hidden: true, role: "status" }, [
+      el("div", { classe: "intestazione" }, [el("h3", { testo: "Guasti" }), conteggio]),
+      elenco,
+    ]);
+    this._el.guasti = { sezione, conteggio, elenco };
+    return sezione;
+  }
+
+  _disegnaGuasti(mappa) {
+    const voce = this._el.guasti;
+    if (!voce) return;
+    const righe = righeGuasti(mappa, this._hass.states);
+    // La card si ridisegna per qualunque zona che cambia: le righe, che stanno
+    // in una regione annunciata dai lettori di schermo, si rifanno solo quando
+    // cambiano davvero.
+    const firma = JSON.stringify(righe);
+    if (firma === voce.firma) return;
+    voce.firma = firma;
+    voce.sezione.hidden = righe.length === 0;
+    const dispositivi = righe.filter((riga) => riga.chiave !== "generale").length;
+    voce.conteggio.textContent = !dispositivi
+      ? ""
+      : dispositivi === 1
+        ? "1 dispositivo"
+        : `${dispositivi} dispositivi`;
+    voce.elenco.replaceChildren(
+      ...righe.map((riga) =>
+        el("div", { classe: "guasto", "data-chiave": riga.chiave }, [
+          el("ha-icon", { icon: riga.icona }),
+          el("div", { classe: "testi" }, [
+            el("span", { classe: "nome", testo: riga.nome }),
+            el("span", { classe: "stato-testo", testo: riga.testo }),
+          ]),
+        ])
+      )
+    );
   }
 
   _costruisciMemorie(mappa) {

@@ -85,7 +85,7 @@ riceve un ping entro 15 secondi. Oltre i 10 il display morirebbe a intermittenza
 |---|---|
 | `sensor.nexus_tecnoalarm_keypad` | Riga 1 del display come stato, tutto il payload negli attributi |
 | `binary_sensor.<nome>_connessione_tastiera` | Stato del WebSocket verso il gateway |
-| `sensor.<nome>_mappa_allarme` | Struttura dell'antifurto per la scheda allarme: programmi, zone e telecomandi in ordine di programmazione |
+| `sensor.<nome>_mappa_allarme` | Struttura dell'antifurto per la scheda allarme: programmi, zone e telecomandi in ordine di programmazione, guasti per dispositivo |
 
 Il sensore del display diventa **non disponibile** quando il gateway non risponde: è ciò
 che permette a un'automazione di distinguere «gateway giù» da «la centrale sta scrivendo
@@ -100,7 +100,8 @@ raggruppa: piano   # piano (predefinito) | area | nessuno
 ```
 
 Cinque blocchi: **programmi** (stato e pulsante *Inserisci* / *Disinserisci* per riga),
-**zone**, **telecomandi**, **memorie di allarme**, **registro eventi**.
+**zone**, **telecomandi**, **memorie di allarme**, **registro eventi**. Un sesto,
+**guasti**, compare solo quando c'è un guasto o una batteria bassa.
 
 Non si elenca niente a mano: una zona aggiunta in programmazione compare da sola, e una
 tolta sparisce.
@@ -214,6 +215,24 @@ registro.
 L'esito non arriva dal gateway: alla pressione la scheda dice «comando inviato», e
 aggiunge «memorie azzerate» solo se la spia era accesa e si spegne entro una quindicina
 di secondi.
+
+### I guasti e le batterie (dalla 2.13.0)
+
+Una sezione a comparsa sotto i programmi (**gateway 0.8.86 o successivo**): non c'è finché
+è tutto a posto, e compare con una riga per dispositivo quando qualcosa non va, per
+esempio *Sirena bus 1 — Batteria bassa*. Copre la centrale, le sirene bus e radio, i
+moduli di ingresso e le tastiere bus e radio, e il testo è quello che scrive il gateway
+(batteria bassa, batteria KO, mancanza rete, guasto lampada, persa sul bus...).
+
+I dispositivi non si elencano a mano: il gateway pubblica solo quelli presenti
+nell'impianto, e uno tolto sparisce anche dalla scheda. Quello che la centrale segnala e
+nessun dispositivo spiega, per esempio la corrente che manca prima che il gateway rilegga
+la centrale, va in una riga *Segnalazione generale* in fondo. Il gateway
+rilegge i dispositivi ogni cinque minuti, e prima quando cambia una spia generale: dopo
+aver cambiato una batteria, la riga sparisce entro qualche minuto.
+
+Le stesse entità (`binary_sensor.centrale_tecnoalarm_batteria_…`, `…_guasto_…`,
+`…_mancanza_rete_…`) si possono usare nelle automazioni, per esempio per una notifica.
 
 ### Il registro eventi
 

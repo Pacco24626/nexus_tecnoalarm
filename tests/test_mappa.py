@@ -580,6 +580,153 @@ for versione, atteso in [
         almeno_versione(versione, GATEWAY_INGRESSO),
     )
 
+# --- 13. guasti e batterie (gateway 0.8.86) -----------------------------------
+# Le quindici entita' vere della TP8-88 di prova (31/12/2026): unique_id ed
+# entity_id come li ha creati Home Assistant. Le tastiere a filo hanno solo il
+# guasto: lo 0x09 non porta la batteria.
+VERE_0886 = [
+    ("tec_guasto_generale", "binary_sensor.centrale_tecnoalarm_guasto_generale"),
+    ("tec_batteria_generale", "binary_sensor.centrale_tecnoalarm_batteria_bassa_generale"),
+    ("tec_rete_generale", "binary_sensor.centrale_tecnoalarm_mancanza_rete_generale"),
+    ("tec_disp_centrale_batteria", "binary_sensor.centrale_tecnoalarm_batteria_centrale"),
+    ("tec_disp_centrale_rete", "binary_sensor.centrale_tecnoalarm_mancanza_rete_centrale"),
+    ("tec_disp_sirena_bus_1_batteria", "binary_sensor.centrale_tecnoalarm_batteria_sirena_bus_1"),
+    ("tec_disp_sirena_bus_1_guasto", "binary_sensor.centrale_tecnoalarm_guasto_sirena_bus_1"),
+    ("tec_disp_modulo_1_guasto", "binary_sensor.centrale_tecnoalarm_guasto_modulo_di_ingresso_1"),
+    ("tec_disp_modulo_2_guasto", "binary_sensor.centrale_tecnoalarm_guasto_modulo_di_ingresso_2"),
+    ("tec_disp_modulo_3_guasto", "binary_sensor.centrale_tecnoalarm_guasto_modulo_di_ingresso_3"),
+    ("tec_disp_tastiera_bus_1_guasto", "binary_sensor.centrale_tecnoalarm_guasto_tastiera_bus_1"),
+    ("tec_disp_tastiera_bus_2_guasto", "binary_sensor.centrale_tecnoalarm_guasto_tastiera_bus_2"),
+]
+voci_base = [
+    Voce("alarm_control_panel.p2", "tec_p_2_v30", None, "Programma 2"),
+    Voce("binary_sensor.z1", "tec_z_1_v30", None, "Zona 1"),
+]
+# In ordine inverso: il registro non promette nessun ordine.
+voci = voci_base + [Voce(eid, uid, None, uid) for uid, eid in reversed(VERE_0886)]
+mappa = classifica(voci, DISPOSITIVO)
+guasti = mappa["guasti"]
+verifica(
+    "guasti: le tre spie generali",
+    guasti["generali"] == {
+        "guasto": "binary_sensor.centrale_tecnoalarm_guasto_generale",
+        "batteria": "binary_sensor.centrale_tecnoalarm_batteria_bassa_generale",
+        "rete": "binary_sensor.centrale_tecnoalarm_mancanza_rete_generale",
+    },
+    guasti["generali"],
+)
+chiavi = [d["chiave"] for d in guasti["dispositivi"]]
+verifica(
+    "guasti: un dispositivo per riga, centrale e sirene prima dei moduli",
+    chiavi == ["centrale", "sirena_bus_1", "modulo_1", "modulo_2", "modulo_3",
+               "tastiera_bus_1", "tastiera_bus_2"],
+    chiavi,
+)
+verifica(
+    "guasti: la tastiera a filo vera, solo guasto",
+    guasti["dispositivi"][5]["entita"] == {
+        "guasto": "binary_sensor.centrale_tecnoalarm_guasto_tastiera_bus_1"
+    }
+    and guasti["dispositivi"][5]["nome"] == "Tastiera bus 1",
+    guasti["dispositivi"][5],
+)
+sirena = guasti["dispositivi"][1]
+verifica(
+    "guasti: le due entita' della sirena nella stessa riga",
+    sirena["entita"] == {
+        "batteria": "binary_sensor.centrale_tecnoalarm_batteria_sirena_bus_1",
+        "guasto": "binary_sensor.centrale_tecnoalarm_guasto_sirena_bus_1",
+    },
+    sirena,
+)
+verifica(
+    "guasti: famiglia, numero e nome di riserva dalla chiave",
+    (sirena["famiglia"], sirena["numero"], sirena["nome"]) == ("sirena_bus", 1, "Sirena bus 1"),
+    sirena,
+)
+centrale = guasti["dispositivi"][0]
+verifica(
+    "guasti: la centrale non ha numero",
+    (centrale["famiglia"], centrale["numero"], centrale["nome"]) == ("centrale", None, "Centrale"),
+    centrale,
+)
+verifica(
+    "guasti: il modulo non alimentato ha solo il guasto",
+    guasti["dispositivi"][2]["entita"] == {
+        "guasto": "binary_sensor.centrale_tecnoalarm_guasto_modulo_di_ingresso_1"
+    }
+    and guasti["dispositivi"][2]["nome"] == "Modulo di ingresso 1",
+    guasti["dispositivi"][2],
+)
+verifica(
+    "guasti: nessuna entita' dei guasti finisce fra le zone o i programmi",
+    [z["entity_id"] for z in mappa["zone"]] == ["binary_sensor.z1"]
+    and [p["entity_id"] for p in mappa["programmi"]] == ["alarm_control_panel.p2"],
+    (mappa["zone"], mappa["programmi"]),
+)
+
+# Ordine numerico anche qui: la sirena 10 dopo la 2.
+voci = [
+    Voce(f"binary_sensor.b{n}", f"tec_disp_sirena_bus_{n}_batteria", None, None)
+    for n in (10, 2)
+] + [
+    Voce("binary_sensor.r1", "tec_disp_sirena_radio_1_batteria", None, None),
+    Voce("binary_sensor.t1", "tec_disp_tastiera_radio_1_batteria", None, None),
+    Voce("binary_sensor.x1", "tec_disp_espansione_4_guasto", None, None),
+    Voce("binary_sensor.k1", "tec_disp_tastiera_bus_1_guasto", None, None),
+]
+chiavi = [d["chiave"] for d in classifica(voci, DISPOSITIVO)["guasti"]["dispositivi"]]
+verifica(
+    "guasti: ordine numerico, radio dopo le bus, famiglia sconosciuta in fondo",
+    chiavi == ["sirena_bus_2", "sirena_bus_10", "sirena_radio_1", "tastiera_bus_1",
+               "tastiera_radio_1", "espansione_4"],
+    chiavi,
+)
+tastiera = classifica(voci, DISPOSITIVO)["guasti"]["dispositivi"][3]
+verifica(
+    "guasti: la tastiera a filo (comando 0x09) ha il suo nome",
+    tastiera["nome"] == "Tastiera bus 1" and tastiera["entita"] == {"guasto": "binary_sensor.k1"},
+    tastiera,
+)
+estranea = classifica(voci, DISPOSITIVO)["guasti"]["dispositivi"][-1]
+verifica(
+    "guasti: una famiglia nuova del gateway arriva con un nome leggibile",
+    estranea["nome"] == "Espansione 4" and estranea["entita"] == {"guasto": "binary_sensor.x1"},
+    estranea,
+)
+
+voci = [
+    Voce("binary_sensor.b1", "tec_disp_sirena_bus_1_batteria", None, None, disabilitata=True),
+    Voce("binary_sensor.g1", "tec_disp_sirena_bus_1_guasto", None, None),
+    Voce("binary_sensor.gg", "tec_guasto_generale", None, None, disabilitata=True),
+]
+guasti = classifica(voci, DISPOSITIVO)["guasti"]
+verifica(
+    "guasti: le disabilitate restano fuori",
+    guasti["dispositivi"][0]["entita"] == {"guasto": "binary_sensor.g1"}
+    and guasti["generali"]["guasto"] is None,
+    guasti,
+)
+
+for estraneo in ("tec_disp_", "tec_disp_sirena", "tec_disp__batteria", "tec_disp_Sirena_1_batteria"):
+    guasti = classifica([Voce("binary_sensor.x", estraneo, None, None)], DISPOSITIVO)["guasti"]
+    verifica(f"guasti: {estraneo!r} non e' un dispositivo", guasti["dispositivi"] == [], guasti)
+
+verifica(
+    "guasti: gateway vecchio, chiavi presenti e vuote",
+    classifica(voci_base, DISPOSITIVO)["guasti"]
+    == {"generali": {"guasto": None, "batteria": None, "rete": None}, "dispositivi": []},
+)
+verifica(
+    "guasti: anche nella mappa vuota",
+    mappa_vuota()["guasti"]
+    == {"generali": {"guasto": None, "batteria": None, "rete": None}, "dispositivi": []},
+)
+verifica(
+    "guasti: due mappe non condividono la stessa sezione",
+    mappa_vuota()["guasti"] is not mappa_vuota()["guasti"],
+)
+
 falliti = [e for e in esiti if not e[1]]
 larghezza = max(len(n) for n, _, _ in esiti)
 for nome, ok, dettaglio in esiti:
