@@ -12,7 +12,7 @@
  * invece di restare ad aspettare un cambio di stato che non arrivera'.
  */
 
-const VERSIONE_SCHEDA = "2.13.0";
+const VERSIONE_SCHEDA = "2.13.1";
 
 // Quanto aspettare l'esito di un disinserimento prima di dire che la centrale
 // non risponde. Il comando passa dalla coda del gateway e dal polling della
@@ -681,6 +681,10 @@ function assente(stato) {
 
 // I testi di riserva, quando lo stato non porta le «segnalazioni» del gateway.
 const TESTI_SEGNALE = { batteria: "batteria bassa", rete: "mancanza rete", guasto: "guasto" };
+// Nella riga generale la spia del guasto ha il nome che le da' il gateway dalla
+// 0.8.86: si accende solo per batteria bassa o mancanza rete. Sui dispositivi
+// «guasto» resta generico (persa sul bus, lampada...).
+const TESTI_GENERALE = { ...TESTI_SEGNALE, guasto: "guasto alimentazione" };
 const ICONE_SEGNALE = {
   rete: "mdi:power-plug-off-outline",
   batteria: "mdi:battery-alert-variant-outline",
@@ -710,7 +714,8 @@ function maiuscola(testo) {
  * centrale che a quel comando non risponde. Le spie generali spiegate si
  * tacciono, le altre vanno in una riga «Segnalazione generale» in fondo.
  *
- * Il «guasto generale» si accende per batteria bassa o mancanza rete (specifica
+ * Il «guasto alimentazione» (unique_id `tec_guasto_generale`, prima della 0.8.86
+ * «guasto generale») si accende per batteria bassa o mancanza rete (specifica
  * Tecnoalarm, pag. 6): accanto a loro, o accanto a un dispositivo, non
  * aggiungerebbe niente, e si dice solo quando e' l'unica cosa accesa.
  *
@@ -771,7 +776,7 @@ function righeGuasti(mappa, stati) {
     {
       chiave: "generale",
       nome: "Segnalazione generale",
-      testo: maiuscola(scoperti.map((segnale) => TESTI_SEGNALE[segnale]).join(", ")),
+      testo: maiuscola(scoperti.map((segnale) => TESTI_GENERALE[segnale]).join(", ")),
       icona: ICONE_SEGNALE[scoperti[0]],
     },
   ];

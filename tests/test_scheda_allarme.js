@@ -2008,9 +2008,11 @@ async function prove() {
 
       cambiaStato(casa, `${B}batteria_bassa_generale`, "off");
       pubblica();
-      verifica("guasti: il solo guasto generale si dice da solo",
-        righe(scheda).length === 1 && righe(scheda)[0].testo === "Guasto"
-          && righe(scheda)[0].icona === "mdi:alert-circle-outline", JSON.stringify(righe(scheda)));
+      // Dalla 0.8.86 il gateway chiama questa spia «Guasto alimentazione».
+      verifica("guasti: il solo guasto generale si dice da solo, col nome del gateway",
+        JSON.stringify(righe(scheda)) === JSON.stringify([
+          { nome: "Segnalazione generale", testo: "Guasto alimentazione", icona: "mdi:alert-circle-outline" },
+        ]), JSON.stringify(righe(scheda)));
 
       cambiaStato(casa, `${B}mancanza_rete_generale`, "on");
       cambiaStato(casa, `${B}batteria_bassa_generale`, "on");
